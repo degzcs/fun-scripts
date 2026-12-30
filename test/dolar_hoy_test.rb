@@ -120,6 +120,12 @@ class TrmScraperTest < DolarHoyTestCase
   end
 end
 
+class StaticRateTest < DolarHoyTestCase
+  def test_fetch_returns_configured_rate
+    assert_equal 3500.0, DolarHoy::StaticRate.new(3500.0).fetch
+  end
+end
+
 class SourceRegistryTest < DolarHoyTestCase
   def test_default_registers_te_and_trm
     registry = DolarHoy::SourceRegistry.default(http: build_http)
@@ -222,6 +228,49 @@ class CliTest < DolarHoyTestCase
     assert_equal expected, run_cli(['--compare', 'te', '--cop', '3419.64'])
   end
 
+  def test_manual_rate_without_compare_is_rejected
+    assert_equal ['❌ --rate requires --compare'], run_cli(['--rate', '3500'])
+  end
+
+  def test_compare_with_manual_rate_does_not_use_trm
+    http = FakeHttp.new(TE_URL => TE_HTML)
+    expected = [
+      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: -10,45 COP (-0,30%)'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500'], http: http)
+  end
+
+  def test_compare_with_manual_rate_and_usd
+    http = FakeHttp.new(TE_URL => TE_HTML)
+    expected = [
+      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: -10,45 COP (-0,30%)',
+      '1 USD con Referencia (manual) ≈ 3.500 COP',
+      '1 USD con TradingEconomics ≈ 3.489,55 COP',
+      'Diferencia: -10,45 COP'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500', '--usd', '1'], http: http)
+  end
+
+  def test_compare_with_manual_rate_and_cop
+    http = FakeHttp.new(TE_URL => TE_HTML)
+    expected = [
+      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: -10,45 COP (-0,30%)',
+      '3.500 COP con Referencia (manual) ≈ 1 USD',
+      '3.500 COP con TradingEconomics ≈ 1.003 USD',
+      'Diferencia: 0.003 USD'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500', '--cop', '3500'], http: http)
+  end
+
   def test_http_error_is_reported
     http = FakeHttp.new(TE_URL => DolarHoy::HttpError.new('Request failed with HTTP 403'), TRM_URL => TRM_JSON)
 
@@ -253,11 +302,22 @@ class CliTest < DolarHoyTestCase
     assert_match(/\A❌ invalid argument: --source foo\z/, lines.first)
   end
 
-  def test_compare_trm_is_rejected
-    lines = run_cli(['--compare', 'trm'])
+  def test_compare_trm_without_rate_is_rejected
+    assert_equal ['❌ --compare trm requires --rate'], run_cli(['--compare', 'trm'])
+  end
 
-    assert_equal 1, lines.size
-    assert_match(/\A❌ invalid argument: --compare trm\z/, lines.first)
+  def test_compare_trm_with_manual_rate_and_usd
+    http = FakeHttp.new(TE_URL => TE_HTML, TRM_URL => TRM_JSON)
+    expected = [
+      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'TRM: 1 USD ≈ 3.419,64 COP',
+      'Diferencia: -80,36 COP (-2,30%)',
+      '8100 USD con Referencia (manual) ≈ 28.350.000 COP',
+      '8100 USD con TRM ≈ 27.699.084 COP',
+      'Diferencia: -650.916 COP'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'trm', '--usd', '8100', '--rate', '3500'], http: http)
   end
 
   def test_custom_registered_source_works_end_to_end

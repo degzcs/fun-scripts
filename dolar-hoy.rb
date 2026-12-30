@@ -1,3 +1,14 @@
+# Usage:
+#   dolarhoy                                     # current USD/COP rate (TradingEconomics)
+#   dolarhoy --usd 1                             # 1 USD to COP
+#   dolarhoy --cop 1000000                       # 1.000.000 COP to USD
+#   dolarhoy --usd 1 --source trm                # use official TRM source
+#   dolarhoy --compare te                        # compare official TRM vs TradingEconomics
+#   dolarhoy --compare te --usd 1                # compare + conversions
+#   dolarhoy --compare te --rate 3500            # compare vs a manual reference rate
+#   dolarhoy --compare trm --usd 8100 --rate 3500 # compare manual rate vs official TRM
+# Sources: te (TradingEconomics, default), trm (official Superfinanciera TRM)
+
 require 'net/http'
 require 'uri'
 require 'nokogiri'
@@ -88,6 +99,16 @@ module DolarHoy
     end
   end
 
+  class StaticRate
+    def initialize(rate)
+      @rate = rate
+    end
+
+    def fetch
+      @rate
+    end
+  end
+
   class SourceRegistry
     def initialize(http: HttpClient.new)
       @http = http
@@ -104,7 +125,7 @@ module DolarHoy
     end
 
     def compare_keys
-      keys - [:trm]
+      keys
     end
 
     def label_for(key)
@@ -162,10 +183,11 @@ module DolarHoy
     attr_reader :registry, :out
 
     def parse_options(argv)
-      options = { mode: nil, amount: nil, source: :te, compare: nil }
+      options = { mode: nil, amount: nil, source: :te, compare: nil, rate: nil }
 
       OptionParser.new do |opts|
-        opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT] [--source SOURCE] [--compare SOURCE]'
+        opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT] [--source SOURCE] ' \
+                      '[--compare SOURCE] [--rate RATE]'
         opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
           options[:source] = value.to_sym
         end
@@ -180,7 +202,20 @@ module DolarHoy
           options[:mode] = :usd
           options[:amount] = value
         end
+        opts.on('--rate RATE', Float, 'Manual reference rate for --compare (COP per USD)') do |value|
+          options[:rate] = value
+        end
       end.parse!(argv)
+
+      if options[:rate] && !options[:compare]
+        out.puts '❌ --rate requires --compare'
+        return nil
+      end
+
+      if options[:compare] == :trm && options[:rate].nil?
+        out.puts '❌ --compare trm requires --rate'
+        return nil
+      end
 
       options
     rescue OptionParser::ParseError => e
@@ -196,7 +231,9 @@ module DolarHoy
     end
 
     def compare_rates(options)
-      trm = fetch_rate(:trm)
+      manual = !options[:rate].nil?
+      reference = manual ? StaticRate.new(options[:rate]) : nil
+      trm = manual ? reference.fetch : fetch_rate(:trm)
       return unless trm
 
       source = options[:compare]
@@ -205,15 +242,17 @@ module DolarHoy
 
       diff = other - trm
       pct = diff / trm * 100
+      ref_header = manual ? 'Referencia (manual)' : 'TRM (oficial)'
+      ref_short = manual ? 'Referencia (manual)' : 'TRM'
 
-      out.puts "TRM (oficial): 1 USD ≈ #{format_cop(trm)} COP"
+      out.puts "#{ref_header}: 1 USD ≈ #{format_cop(trm)} COP"
       out.puts "#{registry.label_for(source)}: 1 USD ≈ #{format_cop(other)} COP"
       out.puts "Diferencia: #{format_cop(diff)} COP (#{signed_number(pct)}%)"
 
-      compare_conversion(options, trm, other, source)
+      compare_conversion(options, trm, other, source, ref_short)
     end
 
-    def compare_conversion(options, trm, other, source)
+    def compare_conversion(options, trm, other, source, ref_short)
       label = registry.label_for(source)
 
       case options[:mode]
@@ -221,14 +260,14 @@ module DolarHoy
         amount = options[:amount]
         trm_cop = amount * trm
         other_cop = amount * other
-        out.puts "#{format_number(amount)} USD con TRM ≈ #{format_cop(trm_cop)} COP"
+        out.puts "#{format_number(amount)} USD con #{ref_short} ≈ #{format_cop(trm_cop)} COP"
         out.puts "#{format_number(amount)} USD con #{label} ≈ #{format_cop(other_cop)} COP"
         out.puts "Diferencia: #{format_cop(other_cop - trm_cop)} COP"
       when :cop
         amount = options[:amount]
         trm_usd = amount / trm
         other_usd = amount / other
-        out.puts "#{format_cop(amount)} COP con TRM ≈ #{format_number(trm_usd, 4)} USD"
+        out.puts "#{format_cop(amount)} COP con #{ref_short} ≈ #{format_number(trm_usd, 4)} USD"
         out.puts "#{format_cop(amount)} COP con #{label} ≈ #{format_number(other_usd, 4)} USD"
         out.puts "Diferencia: #{format_number(other_usd - trm_usd, 4)} USD"
       end
