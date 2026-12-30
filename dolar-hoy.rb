@@ -2,9 +2,11 @@ require 'net/http'
 require 'uri'
 require 'nokogiri'
 require 'optparse'
+require 'json'
 
 class DolarHoy
   URL = 'https://tradingeconomics.com/colombia/currency'
+  TRM_URL = 'https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=1&$order=vigenciadesde DESC'
   USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
   def initialize
@@ -14,9 +16,13 @@ class DolarHoy
   def run(argv)
     mode = nil
     amount = nil
+    source = :te
 
     OptionParser.new do |opts|
-      opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT]'
+      opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT] [--source te|trm]'
+      opts.on('--source SOURCE', %w[te trm], 'Rate source: te (default) or trm') do |value|
+        source = value.to_sym
+      end
       opts.on('--cop AMOUNT', Float, 'Convert COP to USD') do |value|
         mode = :cop
         amount = value
@@ -27,7 +33,7 @@ class DolarHoy
       end
     end.parse!(argv)
 
-    rate = fetch_rate
+    rate = fetch_rate(source)
     return unless rate
 
     case mode
@@ -55,18 +61,35 @@ class DolarHoy
     fraction.empty? ? grouped : "#{grouped},#{fraction}"
   end
 
-  def fetch_rate
+  def fetch_rate(source)
+    source == :trm ? fetch_trm_rate : fetch_te_rate
+  end
+
+  def fetch_te_rate
     response = get(URL)
-    unless response.is_a?(Net::HTTPSuccess)
-      puts "❌ Request failed with HTTP #{response.code}"
-      return nil
-    end
+    return handle_failure(response) unless response.is_a?(Net::HTTPSuccess)
 
     doc = Nokogiri::HTML(response.body)
     rate_text = actual_cell(doc) ||
                 doc.at_css('meta[name="description"]')&.[]('content')
                    &.match(/exchange rate (?:rose|fell|remained|stood) to ([\d,.]+)/)&.[](1)
 
+    parse_rate(rate_text)
+  end
+
+  def fetch_trm_rate
+    response = get(TRM_URL, accept: 'application/json')
+    return handle_failure(response) unless response.is_a?(Net::HTTPSuccess)
+
+    data = JSON.parse(response.body)
+    value = data.first&.[]('valor')
+    parse_rate(value)
+  rescue JSON::ParserError
+    puts '❌ Could not parse the TRM rate'
+    nil
+  end
+
+  def parse_rate(rate_text)
     if rate_text && rate_text.match(/[\d,]+(\.\d+)?/)
       @rate = rate_text.strip.delete(',').to_f
     else
@@ -75,15 +98,20 @@ class DolarHoy
     end
   end
 
+  def handle_failure(response)
+    puts "❌ Request failed with HTTP #{response.code}"
+    nil
+  end
+
   def actual_cell(doc)
     doc.at_css('.table-responsive table tr:nth-child(2) td:nth-child(2)')&.text
   end
 
-  def get(url)
+  def get(url, accept: 'text/html,application/xhtml+xml')
     uri = URI(url)
     request = Net::HTTP::Get.new(uri)
     request['User-Agent'] = USER_AGENT
-    request['Accept'] = 'text/html,application/xhtml+xml'
+    request['Accept'] = accept
     Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
   end
 end
