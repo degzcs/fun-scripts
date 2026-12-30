@@ -1,0 +1,19 @@
+[package]
+name = "dollartoday"
+version = "0.1.0"
+edition = "2021"
+description = "USD/COP exchange rate CLI and live terminal dashboard"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crossterm = "0.28"
+libc = "0.2"
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+scraper = "0.22"
+serde_json = "1"
+signal-hook = "0.3"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+tempfile = "3"

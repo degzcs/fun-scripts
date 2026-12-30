@@ -1,0 +1,11 @@
+/Users/diego/code/fun-scripts/dolartoday/target/release/deps/siphasher-dce09d70d02f873b.d: /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/lib.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/common.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip128.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/../README.md
+
+/Users/diego/code/fun-scripts/dolartoday/target/release/deps/libsiphasher-dce09d70d02f873b.rlib: /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/lib.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/common.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip128.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/../README.md
+
+/Users/diego/code/fun-scripts/dolartoday/target/release/deps/libsiphasher-dce09d70d02f873b.rmeta: /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/lib.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/common.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip128.rs /Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/../README.md
+
+/Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/lib.rs:
+/Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/common.rs:
+/Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip.rs:
+/Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/sip128.rs:
+/Users/diego/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/siphasher-1.0.6/src/../README.md:
