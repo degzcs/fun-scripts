@@ -374,12 +374,15 @@ end
 
 class AppTest < Minitest::Test
   class FakeScreen
-    attr_reader :frames, :with_screen_called
+    attr_reader :frames, :frame_sizes, :with_screen_called
+    attr_accessor :current_size, :on_read_key
 
     def initialize(keys)
       @keys = keys
       @frames = []
+      @frame_sizes = []
       @with_screen_called = false
+      @current_size = [80, 24]
     end
 
     def with_screen
@@ -388,14 +391,18 @@ class AppTest < Minitest::Test
     end
 
     def size
-      [80, 24]
+      @current_size
     end
 
     def draw(frame)
       @frames << frame
+      @frame_sizes << size
     end
 
     def read_key(_timeout)
+      callback = @on_read_key
+      @on_read_key = nil
+      callback&.call
       @keys.shift
     end
   end
@@ -491,6 +498,28 @@ class AppTest < Minitest::Test
       assert_equal [3350.0], state.history[:te]
       repository.close
     end
+  end
+
+  def test_redraws_after_terminal_resize
+    screen = FakeScreen.new([nil, 'q'])
+    screen.on_read_key = lambda do
+      screen.current_size = [40, 15]
+      Process.kill('WINCH', Process.pid)
+    end
+    app = DolarHoy::TUI::App.new(
+      registry: DolarHoy::SourceRegistry.default,
+      provider: FakeProvider.new,
+      screen: screen
+    )
+
+    state = app.run
+
+    resized_frame = screen.frames.zip(screen.frame_sizes)
+                           .find { |_frame, size| size == [40, 15] }
+    refute_nil resized_frame
+    assert_equal 15, resized_frame.first.lines.size
+    assert_includes resized_frame.first, 'DOLAR HOY'
+    assert state.quit
   end
 
   def test_runs_loop_and_quits_on_q

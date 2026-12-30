@@ -23,6 +23,8 @@ module DolarHoy
         )
         state = seed_history(state)
         state = load_stats(state)
+        @resized = false
+        previous_winch = Signal.trap('WINCH') { @resized = true }
         @screen.with_screen do
           state = Update.update(state, Messages::FetchStarted.new(at: @clock.call))
           launch_fetch
@@ -51,11 +53,16 @@ module DolarHoy
               next_fetch_at = @clock.call + @interval
               changed = true
             end
+            if @resized
+              @resized = false
+              changed = true
+            end
             draw(state) if changed
           end
         end
         state
       ensure
+        Signal.trap('WINCH', previous_winch || 'DEFAULT') if defined?(previous_winch) && previous_winch
         @fetch_thread&.join
       end
 
