@@ -1,0 +1,46 @@
+require 'io/console'
+
+module DolarHoy
+  module TUI
+    class Screen
+      def initialize(input: $stdin, out: $stdout)
+        @input = input
+        @out = out
+      end
+
+      def with_screen
+        @out.write("\e[?1049h\e[?25l")
+        @out.flush
+        @input.raw do
+          yield
+        end
+      ensure
+        @out.write("\e[?25h\e[?1049l")
+        @out.flush
+      end
+
+      def size
+        rows, cols = @out.winsize
+        rows = 30 if rows.to_i < 5
+        cols = 100 if cols.to_i < 20
+        [cols, rows]
+      rescue StandardError
+        [100, 30]
+      end
+
+      def draw(frame)
+        @out.write("\e[H#{frame.gsub("\n", "\r\n")}\e[J")
+        @out.flush
+      end
+
+      def read_key(timeout)
+        ready = IO.select([@input], nil, nil, timeout)
+        return nil unless ready
+
+        @input.read_nonblock(1)
+      rescue IO::WaitReadable, EOFError
+        nil
+      end
+    end
+  end
+end

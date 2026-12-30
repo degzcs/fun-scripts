@@ -1,0 +1,508 @@
+require 'minitest/autorun'
+require 'stringio'
+require 'tmpdir'
+require_relative '../dolar-hoy'
+
+class RateProviderTest < Minitest::Test
+  class StubRegistry
+    def initialize(responses)
+      @responses = responses
+    end
+
+    def fetch_rate(source)
+      response = @responses.fetch(source)
+      raise response if response.is_a?(Exception)
+
+      response
+    end
+  end
+
+  def test_returns_ok_result_per_source
+    provider = DolarHoy::RateProvider.new(StubRegistry.new(te: 3489.55, trm: 3419.64))
+    results = provider.fetch(%i[te trm])
+
+    assert_equal %i[te trm], results.map(&:source)
+    assert_in_delta 3489.55, results[0].rate, 0.001
+    assert_in_delta 3419.64, results[1].rate, 0.001
+    assert results.all?(&:ok?)
+    assert results.all? { |result| result.fetched_at.is_a?(Time) }
+  end
+
+  def test_captures_errors_without_failing_other_sources
+    responses = { te: DolarHoy::HttpError.new('Request failed with HTTP 403'), trm: 3419.64 }
+    results = DolarHoy::RateProvider.new(StubRegistry.new(responses)).fetch(%i[te trm])
+
+    refute results[0].ok?
+    assert_equal 'Request failed with HTTP 403', results[0].error
+    assert_nil results[0].rate
+    assert results[1].ok?
+  end
+end
+
+class UpdateTest < Minitest::Test
+  def initial
+    DolarHoy::TUI::State.initial(interval: 5.0)
+  end
+
+  def result(source, rate = nil, error = nil)
+    DolarHoy::RateResult.new(source: source, rate: rate, fetched_at: Time.at(0), error: error)
+  end
+
+  def test_initial_state
+    state = initial
+
+    assert_equal 5.0, state.interval
+    assert_equal :te, state.selected
+    assert_equal({}, state.snapshots)
+    assert_equal({ te: [], trm: [] }, state.history)
+    refute state.fetching
+    refute state.quit
+  end
+
+  def test_fetch_started_sets_fetching
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::FetchStarted.new(at: Time.at(0)))
+
+    assert state.fetching
+    assert_equal 'fetching...', state.status
+  end
+
+  def test_fetched_updates_snapshots_and_history
+    message = DolarHoy::TUI::Messages::Fetched.new(
+      results: [result(:te, 3489.55), result(:trm, 3419.64)]
+    )
+    state = DolarHoy::TUI::Update.update(initial, message)
+
+    assert_in_delta 3489.55, state.snapshots[:te].rate, 0.001
+    assert_in_delta 3419.64, state.snapshots[:trm].rate, 0.001
+    assert_equal [3489.55], state.history[:te]
+    assert_equal [3419.64], state.history[:trm]
+    refute state.fetching
+    assert_equal 'ok', state.status
+  end
+
+  def test_fetched_appends_history_up_to_limit
+    limit = DolarHoy::TUI::Update::HISTORY_LIMIT
+    state = initial
+    state.history[:te] = Array.new(limit) { |index| 3400.0 + index }
+    message = DolarHoy::TUI::Messages::Fetched.new(results: [result(:te, 9999.0)])
+    state = DolarHoy::TUI::Update.update(state, message)
+
+    assert_equal limit, state.history[:te].size
+    assert_equal 9999.0, state.history[:te].last
+    refute_includes state.history[:te], 3400.0
+  end
+
+  def test_fetched_with_error_keeps_history
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Fetched.new(results: [result(:te, 3489.55)]))
+    state = DolarHoy::TUI::Update.update(
+      state,
+      DolarHoy::TUI::Messages::Fetched.new(results: [result(:te, nil, 'boom'), result(:trm, 3419.64)])
+    )
+
+    assert_equal [3489.55], state.history[:te]
+    assert_equal 'boom', state.snapshots[:te].error
+    assert_equal 'partial errors', state.status
+  end
+
+  def test_failed_message_sets_status
+    state = DolarHoy::TUI::Update.update(
+      initial,
+      DolarHoy::TUI::Messages::Failed.new(error: 'network down')
+    )
+
+    assert_equal 'error: network down', state.status
+    refute state.fetching
+  end
+
+  def test_update_is_immutable
+    state = initial
+    updated = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Fetched.new(results: [result(:te, 1.0)]))
+
+    refute_same state, updated
+    assert_equal({}, state.snapshots)
+    assert_equal [], state.history[:te]
+  end
+
+  def test_key_q_and_ctrl_c_quit
+    q_state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: 'q'))
+    ctrl_c_state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: "\u0003"))
+
+    assert q_state.quit
+    assert ctrl_c_state.quit
+  end
+
+  def test_key_s_cycles_source
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: 's'))
+    assert_equal :trm, state.selected
+
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: 's'))
+    assert_equal :te, state.selected
+  end
+
+  def test_number_keys_select_source
+    assert_equal :trm, DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: '2')).selected
+    assert_equal :te, DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: '1')).selected
+  end
+
+  def test_key_r_requests_refresh
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: 'r'))
+
+    assert_equal 'refresh requested', state.status
+  end
+
+  def test_select_source_message
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::SelectSource.new(source: :trm))
+
+    assert_equal :trm, state.selected
+  end
+
+  def test_key_g_toggles_growth_group
+    month_state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: 'g'))
+    assert_equal :month, month_state.growth_group
+
+    day_state = DolarHoy::TUI::Update.update(month_state, DolarHoy::TUI::Messages::Key.new(key: 'g'))
+    assert_equal :day, day_state.growth_group
+  end
+
+  def test_db_stats_message_updates_state
+    stats = { size_bytes: 1024, rows: 3, avg_row_bytes: 341, group: :month, periods: [] }
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::DbStats.new(stats: stats))
+
+    assert_equal stats, state.db_stats
+    assert_equal :month, state.growth_group
+  end
+
+  def test_initial_has_filter_and_stats_defaults
+    state = initial
+
+    assert_nil state.filter
+    assert_nil state.db_stats
+    assert_equal :day, state.growth_group
+  end
+end
+
+class FormatterTest < Minitest::Test
+  def test_format_bytes
+    assert_equal '0 B', DolarHoy::Formatter.format_bytes(0)
+    assert_equal '512 B', DolarHoy::Formatter.format_bytes(512)
+    assert_equal '1,0 KB', DolarHoy::Formatter.format_bytes(1024)
+    assert_equal '1,5 KB', DolarHoy::Formatter.format_bytes(1536)
+    assert_equal '1,0 MB', DolarHoy::Formatter.format_bytes(1024 * 1024)
+  end
+end
+
+class ChartTest < Minitest::Test
+  def test_braille_empty_returns_blank_lines
+    lines = DolarHoy::TUI::Chart.braille([], width: 10, height: 3)
+
+    assert_equal 3, lines.size
+    assert_equal [' ' * 10] * 3, lines
+  end
+
+  def test_braille_returns_expected_dimensions
+    lines = DolarHoy::TUI::Chart.braille([1, 2, 3, 2, 1], width: 20, height: 5)
+
+    assert_equal 5, lines.size
+    assert lines.all? { |line| line.length == 20 }
+    assert lines.any? { |line| line.match?(/[\u2800-\u28FF]/) }
+    refute_equal [' ' * 20] * 5, lines
+  end
+
+  def test_braille_single_value_draws
+    lines = DolarHoy::TUI::Chart.braille([3400.0], width: 10, height: 3)
+
+    assert lines.any? { |line| line.match?(/[\u2801-\u28FF]/) }
+  end
+
+  def test_braille_flat_values_draw
+    lines = DolarHoy::TUI::Chart.braille([3400.0, 3400.0, 3400.0], width: 10, height: 3)
+
+    assert lines.any? { |line| line.match?(/[\u2801-\u28FF]/) }
+  end
+
+  def test_sparkline
+    line = DolarHoy::TUI::Chart.sparkline([1, 2, 3])
+
+    assert_equal 3, line.length
+    assert_equal %w[▁ ▅ █].join, line
+  end
+
+  def test_sparkline_flat_values
+    assert_equal '▄▄▄', DolarHoy::TUI::Chart.sparkline([5, 5, 5])
+  end
+
+  def test_sparkline_width_slices_last_values
+    assert_equal 2, DolarHoy::TUI::Chart.sparkline([1, 2, 3], width: 2).length
+  end
+end
+
+class ViewTest < Minitest::Test
+  ANSI = /\e\[[0-9;?]*[a-zA-Z]/
+
+  def state_with_data
+    state = DolarHoy::TUI::State.initial(interval: 5.0)
+    state.snapshots = {
+      te: DolarHoy::RateResult.new(source: :te, rate: 3489.55, fetched_at: Time.at(0), error: nil),
+      trm: DolarHoy::RateResult.new(source: :trm, rate: 3419.64, fetched_at: Time.at(0), error: nil)
+    }
+    state.history = { te: [3480.0, 3489.55], trm: [3410.0, 3419.64] }
+    state.status = 'ok'
+    state
+  end
+
+  def rendered(state = state_with_data, width: 100, height: 30)
+    DolarHoy::TUI::View.new(width: width, height: height).render(state)
+  end
+
+  def test_renders_header
+    assert_includes rendered, 'DOLAR HOY'
+  end
+
+  def test_renders_both_source_values
+    output = rendered
+
+    assert_includes output, 'TradingEconomics'
+    assert_includes output, 'TRM'
+    assert_includes output, '3.489,55'
+    assert_includes output, '3.419,64'
+  end
+
+  def test_renders_delta_and_conversions
+    output = rendered
+
+    assert_includes output, 'Δ +9,55 COP (+0,27%)'
+    assert_includes output, '1 USD = 3.489,55 COP (TE)'
+    assert_includes output, 'Diferencia TRM vs TE'
+  end
+
+  def test_renders_chart_title_with_min_max_and_samples
+    output = rendered
+
+    assert_includes output, 'Historial · TradingEconomics'
+    assert_includes output, '2 muestras'
+    assert_includes output, 'mín 3.480'
+    assert_includes output, 'máx 3.489,55'
+  end
+
+  def test_renders_error_state
+    state = DolarHoy::TUI::State.initial(interval: 5.0)
+    state.snapshots = {
+      te: DolarHoy::RateResult.new(source: :te, rate: nil, fetched_at: Time.at(0), error: 'Request failed with HTTP 403')
+    }
+
+    assert_includes rendered(state), 'error: Request failed with HTTP 403'
+  end
+
+  def test_renders_empty_state
+    output = rendered(DolarHoy::TUI::State.initial(interval: 5.0))
+
+    assert_includes output, 'esperando datos...'
+    assert_includes output, 'recolectando datos'
+  end
+
+  def test_output_has_exact_height_and_width
+    output = rendered(state_with_data, width: 80, height: 24)
+    lines = output.split("\n")
+
+    assert_equal 24, lines.size
+    lines.each do |line|
+      assert_equal 80, line.gsub(ANSI, '').length
+    end
+  end
+
+  def test_narrow_width_does_not_crash
+    output = rendered(state_with_data, width: 40, height: 15)
+
+    assert_equal 15, output.split("\n").size
+    assert_includes output, 'DOLAR HOY'
+  end
+
+  def test_renders_filter_and_db_stats
+    state = state_with_data
+    state.filter = 'últimos 7 d'
+    state.db_stats = {
+      size_bytes: 2048,
+      rows: 1234,
+      avg_row_bytes: 40,
+      group: :day,
+      periods: [
+        { label: '2026-12-29', rows: 1440, bytes: 57_600 },
+        { label: '2026-12-30', rows: 820, bytes: 32_800 }
+      ]
+    }
+    output = rendered(state, width: 120, height: 32)
+
+    assert_includes output, 'filtro: últimos 7 d'
+    assert_includes output, 'DB: 2,0 KB'
+    assert_includes output, '1.234 filas'
+    assert_includes output, '~40 B/fila'
+    assert_includes output, 'crecimiento por día'
+    assert_includes output, '2026-12-29: 1.440 filas (56,2 KB)'
+  end
+
+  def test_renders_month_growth_and_no_storage
+    state = state_with_data
+    state.db_stats = {
+      size_bytes: 2048, rows: 20, avg_row_bytes: 102, group: :month,
+      periods: [{ label: '2026-12', rows: 20, bytes: 2040 }]
+    }
+    output = rendered(state, width: 120, height: 32)
+    assert_includes output, 'crecimiento por mes'
+    assert_includes output, '2026-12: 20 filas (2,0 KB)'
+
+    state.db_stats = nil
+    assert_includes rendered(state), 'DB: sin almacenamiento'
+  end
+
+  def test_render_is_pure
+    view = DolarHoy::TUI::View.new(width: 100, height: 30)
+    state = state_with_data
+
+    assert_equal view.render(state), view.render(state)
+  end
+end
+
+class ScreenTest < Minitest::Test
+  def test_draw_uses_crlf_in_raw_mode
+    out = StringIO.new
+    screen = DolarHoy::TUI::Screen.new(out: out)
+    screen.draw("line1\nline2")
+
+    assert_includes out.string, "line1\r\nline2"
+  end
+end
+
+class AppTest < Minitest::Test
+  class FakeScreen
+    attr_reader :frames, :with_screen_called
+
+    def initialize(keys)
+      @keys = keys
+      @frames = []
+      @with_screen_called = false
+    end
+
+    def with_screen
+      @with_screen_called = true
+      yield
+    end
+
+    def size
+      [80, 24]
+    end
+
+    def draw(frame)
+      @frames << frame
+    end
+
+    def read_key(_timeout)
+      @keys.shift
+    end
+  end
+
+  class FakeProvider
+    def fetch(sources)
+      sources.map do |source|
+        DolarHoy::RateResult.new(source: source, rate: 3400.0, fetched_at: Time.at(0), error: nil)
+      end
+    end
+  end
+
+  def test_seeds_history_from_repository
+    Dir.mktmpdir do |dir|
+      repository = DolarHoy::RateRepository.new(File.join(dir, 'rates.sqlite3'))
+      repository.save_rate(:te, 3300.0, Time.at(100))
+      repository.save_rate(:te, 3350.0, Time.at(200))
+      screen = FakeScreen.new(['q'])
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: FakeProvider.new,
+        screen: screen,
+        repository: repository
+      )
+
+      state = app.run
+
+      assert_equal [3300.0, 3350.0], state.history[:te]
+      assert_equal [], state.history[:trm]
+      repository.close
+    end
+  end
+
+  def test_loads_db_stats_and_filter
+    Dir.mktmpdir do |dir|
+      repository = DolarHoy::RateRepository.new(File.join(dir, 'rates.sqlite3'))
+      repository.save_rate(:te, 3300.0, Time.utc(2026, 12, 29, 10))
+      repository.save_rate(:te, 3350.0, Time.utc(2026, 12, 30, 10))
+      screen = FakeScreen.new(['q'])
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: FakeProvider.new,
+        screen: screen,
+        repository: repository,
+        filter: 'últimos 7 d'
+      )
+
+      state = app.run
+
+      assert_equal 'últimos 7 d', state.filter
+      assert_equal 2, state.db_stats[:rows]
+      assert_equal :day, state.db_stats[:group]
+      repository.close
+    end
+  end
+
+  def test_key_g_switches_growth_stats_to_month
+    Dir.mktmpdir do |dir|
+      repository = DolarHoy::RateRepository.new(File.join(dir, 'rates.sqlite3'))
+      repository.save_rate(:te, 3300.0, Time.utc(2026, 12, 30, 10))
+      screen = FakeScreen.new(['g', 'q'])
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: FakeProvider.new,
+        screen: screen,
+        repository: repository
+      )
+
+      state = app.run
+
+      assert_equal :month, state.growth_group
+      assert_equal :month, state.db_stats[:group]
+      repository.close
+    end
+  end
+
+  def test_seeds_history_since_filter
+    Dir.mktmpdir do |dir|
+      repository = DolarHoy::RateRepository.new(File.join(dir, 'rates.sqlite3'))
+      repository.save_rate(:te, 3300.0, Time.at(100))
+      repository.save_rate(:te, 3350.0, Time.at(300))
+      screen = FakeScreen.new(['q'])
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: FakeProvider.new,
+        screen: screen,
+        repository: repository,
+        since: Time.at(200)
+      )
+
+      state = app.run
+
+      assert_equal [3350.0], state.history[:te]
+      repository.close
+    end
+  end
+
+  def test_runs_loop_and_quits_on_q
+    screen = FakeScreen.new(['q'])
+    registry = DolarHoy::SourceRegistry.default
+    app = DolarHoy::TUI::App.new(registry: registry, provider: FakeProvider.new, screen: screen)
+
+    state = app.run
+
+    assert screen.with_screen_called
+    refute_empty screen.frames
+    assert_includes screen.frames.first, 'DOLAR HOY'
+    assert state.quit
+  end
+end
