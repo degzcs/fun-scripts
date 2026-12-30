@@ -20,6 +20,7 @@
 # Background collector (stores rates every 60s by default; override with --interval):
 #   dolarhoy --async-start                       # start background collector
 #   dolarhoy --async-stop                        # stop background collector
+#   dolarhoy --info                              # show async worker resource stats and warnings
 
 require_relative 'lib/dolar_hoy'
 

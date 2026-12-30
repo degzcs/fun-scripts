@@ -4,10 +4,12 @@ module DolarHoy
   class CLI
     include Formatter
 
-    def initialize(registry: SourceRegistry.default, out: $stdout, tui_factory: nil, async_control: nil)
+    def initialize(registry: SourceRegistry.default, out: $stdout, tui_factory: nil, async_control: nil,
+                   health_check: nil)
       @registry = registry
       @out = out
       @async_control = async_control
+      @health_check = health_check
       @tui_factory = tui_factory || lambda do |opts, repository|
         since = history_since(opts)
         TUI::App.new(
@@ -23,6 +25,7 @@ module DolarHoy
 
       return start_async(options) if options[:async_start]
       return stop_async if options[:async_stop]
+      return show_info if options[:info]
       return run_async_worker(options) if options[:async_worker]
 
       repository = nil
@@ -63,7 +66,7 @@ module DolarHoy
         mode: nil, amount: nil, source: :te, compare: nil, rate: nil,
         once: false, tui: nil, interval: 60.0, store: false, db: nil,
         no_store: false, hours: nil, days: nil, async_start: false,
-        async_stop: false, async_worker: !worker_flag.nil?
+        async_stop: false, async_worker: !worker_flag.nil?, info: false
       }
       cli_flags = options[:async_worker]
 
@@ -86,6 +89,11 @@ module DolarHoy
           options[:async_stop] = true
           cli_flags = true
         end
+        info = lambda do |_value|
+          options[:info] = true
+          cli_flags = true
+        end
+        opts.on('--info', 'Show async worker health and resource warnings', &info)
         opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
           options[:source] = value.to_sym
           cli_flags = true
@@ -188,6 +196,14 @@ module DolarHoy
       ENV['DOLARHOY_RUN_DIR'] || File.join(Dir.home, '.local', 'share', 'dolarhoy')
     end
 
+    def show_info
+      health_check.report
+    end
+
+    def health_check
+      @health_check ||= Ops::Health.new(control: async_control, out: out)
+    end
+
     def run_async_worker(options)
       repository = open_repository(options)
       return if repository.nil?
@@ -256,6 +272,11 @@ module DolarHoy
 
       if options[:async_start] && options[:no_store]
         out.puts '❌ --async-start requires storage'
+        return false
+      end
+
+      if options[:info] && (options[:async_start] || options[:async_stop])
+        out.puts '❌ --info cannot be combined with async start/stop'
         return false
       end
 
