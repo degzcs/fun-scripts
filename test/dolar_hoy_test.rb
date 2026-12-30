@@ -59,6 +59,7 @@ class DolarHoyTestCase < Minitest::Test
   def run_cli(args, http: build_http)
     out = StringIO.new
     registry = DolarHoy::SourceRegistry.default(http: http)
+    args = ['--no-store', *args] unless args.any? { |arg| %w[--db --store --no-store].include?(arg) }
     DolarHoy::CLI.new(registry: registry, out: out).run(args)
     out.string.lines.map(&:chomp)
   end
@@ -164,8 +165,85 @@ class SourceRegistryTest < DolarHoyTestCase
 end
 
 class CliTest < DolarHoyTestCase
-  def test_default_prints_rate
-    assert_equal ['💵 1 USD ≈ 3.489,55 COP'], run_cli([])
+  def test_once_prints_rate
+    assert_equal ['💵 1 USD ≈ 3.489,55 COP'], run_cli(['--once'])
+  end
+
+  def test_no_args_launches_tui
+    calls = []
+    tui = Struct.new(:run) do
+      def run
+        :ran
+      end
+    end
+    fake_cli = DolarHoy::CLI.new(
+      registry: DolarHoy::SourceRegistry.default(http: build_http),
+      out: StringIO.new,
+      tui_factory: lambda do |opts, _repository|
+        calls << opts[:interval]
+        tui.new
+      end
+    )
+    fake_cli.run(['--no-store'])
+
+    assert_equal [60.0], calls
+  end
+
+  def test_interval_alone_launches_tui
+    calls = []
+    tui = Struct.new(:run) do
+      def run
+        :ran
+      end
+    end
+    fake_cli = DolarHoy::CLI.new(
+      registry: DolarHoy::SourceRegistry.default(http: build_http),
+      out: StringIO.new,
+      tui_factory: lambda do |opts, _repository|
+        calls << opts[:interval]
+        tui.new
+      end
+    )
+    fake_cli.run(['--interval', '2', '--no-store'])
+
+    assert_equal [2.0], calls
+  end
+
+  def test_zero_interval_is_rejected
+    assert_match(/\A❌ /, run_cli(['--tui', '--interval', '0']).first)
+  end
+
+  def test_hours_option_is_passed_to_tui
+    captured = nil
+    fake_tui = Struct.new(:run) do
+      def run
+        :ok
+      end
+    end.new
+    cli = DolarHoy::CLI.new(
+      registry: DolarHoy::SourceRegistry.default(http: build_http),
+      out: StringIO.new,
+      tui_factory: lambda do |opts, _repository|
+        captured = opts
+        fake_tui
+      end
+    )
+    cli.run(['--hours', '6', '--no-store'])
+
+    assert_equal 6.0, captured[:hours]
+    assert_nil captured[:days]
+  end
+
+  def test_hours_and_days_cannot_be_combined
+    assert_equal ['❌ use either --hours or --days'], run_cli(['--hours', '1', '--days', '1'])
+  end
+
+  def test_hours_must_be_positive
+    assert_equal ['❌ --hours must be positive'], run_cli(['--hours', '0'])
+  end
+
+  def test_days_must_be_positive
+    assert_equal ['❌ --days must be positive'], run_cli(['--days', '-1'])
   end
 
   def test_usd_conversion
@@ -328,7 +406,7 @@ class CliTest < DolarHoyTestCase
     end
     out = StringIO.new
     registry = DolarHoy::SourceRegistry.default(http: build_http).register(:custom, custom)
-    DolarHoy::CLI.new(registry: registry, out: out).run(['--usd', '1', '--source', 'custom'])
+    DolarHoy::CLI.new(registry: registry, out: out).run(['--usd', '1', '--source', 'custom', '--no-store'])
 
     assert_equal '1 USD ≈ 4.000 COP', out.string.chomp
   end
