@@ -9,13 +9,14 @@
 
 ## Commands and tests
 
-- All tests: `ruby test/all.rb` (Minitest; currently 101 tests).
+- All tests: `ruby test/all.rb` (Minitest; currently 114 tests).
 - Single file: `ruby test/tui_test.rb`; single test: `ruby test/tui_test.rb -n /pattern/`.
-- Always run tests after TUI/CLI changes. Tests must not create `~/.local/share/dolarhoy/rates.sqlite3`: `run_cli` in `test/dolar_hoy_test.rb` prepends `--no-store` unless `--db/--store/--no-store` is present. For manual CLI runs use `--no-store` or a temp `--db /tmp/...` (or `DOLARHOY_DB`).
+- Always run tests after TUI/CLI changes. Tests must not create `~/.local/share/dolarhoy`: `run_cli` in `test/dolar_hoy_test.rb` prepends `--no-store` unless `--db/--store/--no-store` is present. For manual CLI/async runs use `--no-store` or a temp `--db /tmp/...` (`DOLARHOY_DB`) and `DOLARHOY_RUN_DIR` for pid/log files.
 
 ## Behavioral quirks
 
 - No args launches the TUI. Passing any legacy action flag (`--once`, `--source`, `--compare`, `--cop`, `--usd`, `--rate`) switches to single-shot CLI mode. `--hours`/`--days` are TUI-only history filters (mutually exclusive, positive); they filter seeded history and set the chart title filter label but do not filter CLI output.
+- Async collector: `--async-start` spawns detached `dolar-hoy.rb --async-worker --interval N --db PATH` (hidden flag) polling both sources every 60s, persisting via `PersistingProvider`; `--async-stop` sends TERM via pid file. PID/log default to `~/.local/share/dolarhoy/dolarhoy.{pid,log}` (`DOLARHOY_RUN_DIR` overrides); start rejects `--no-store`; worker logs per-source fetch errors to its log and keeps looping.
 - Storage defaults ON (`~/.local/share/dolarhoy/rates.sqlite3`); `--no-store` disables it; precedence for path is `--db` > `DOLARHOY_DB` > default. Writes use `INSERT OR IGNORE` on `UNIQUE(source, fetched_at)` with UTC ISO8601(3) timestamps. `stats` groups growth by `substr(fetched_at, 1, 10|7)` and `size_bytes` includes `-wal`/`-shm`.
 - `--compare trm` requires `--rate`; `--rate` requires `--compare`. `--compare` always uses TRM/manual as reference and the listed source as comparison.
 - TUI keys: `q` quit, `r` refresh, `s` switch chart source, `1`/`2` select source, `g` toggle growth day/month (reloads stats). TUI redraws only on state changes; `Screen#draw` converts `\n` to `\r\n` because raw mode disables ONLCR.

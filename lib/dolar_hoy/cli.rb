@@ -4,9 +4,10 @@ module DolarHoy
   class CLI
     include Formatter
 
-    def initialize(registry: SourceRegistry.default, out: $stdout, tui_factory: nil)
+    def initialize(registry: SourceRegistry.default, out: $stdout, tui_factory: nil, async_control: nil)
       @registry = registry
       @out = out
+      @async_control = async_control
       @tui_factory = tui_factory || lambda do |opts, repository|
         since = history_since(opts)
         TUI::App.new(
@@ -19,6 +20,10 @@ module DolarHoy
     def run(argv)
       options = parse_options(argv)
       return unless options
+
+      return start_async(options) if options[:async_start]
+      return stop_async if options[:async_stop]
+      return run_async_worker(options) if options[:async_worker]
 
       repository = nil
       begin
@@ -53,12 +58,14 @@ module DolarHoy
     attr_reader :registry, :out
 
     def parse_options(argv)
+      worker_flag = argv.delete('--async-worker')
       options = {
         mode: nil, amount: nil, source: :te, compare: nil, rate: nil,
         once: false, tui: nil, interval: 60.0, store: false, db: nil,
-        no_store: false, hours: nil, days: nil
+        no_store: false, hours: nil, days: nil, async_start: false,
+        async_stop: false, async_worker: !worker_flag.nil?
       }
-      cli_flags = false
+      cli_flags = options[:async_worker]
 
       OptionParser.new do |opts|
         opts.banner = 'Usage: dolarhoy [--tui] [--cop AMOUNT | --usd AMOUNT] [--source SOURCE] ' \
@@ -68,8 +75,16 @@ module DolarHoy
           options[:once] = true
           cli_flags = true
         end
-        opts.on('--interval SECONDS', Float, 'Polling interval for --tui (default 60)') do |value|
+        opts.on('--interval SECONDS', Float, 'Polling interval for TUI/async (default 60)') do |value|
           options[:interval] = value
+        end
+        opts.on('--async-start', 'Start background rate collector (default every 60s)') do
+          options[:async_start] = true
+          cli_flags = true
+        end
+        opts.on('--async-stop', 'Stop background rate collector') do
+          options[:async_stop] = true
+          cli_flags = true
         end
         opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
           options[:source] = value.to_sym
@@ -121,12 +136,68 @@ module DolarHoy
     end
 
     def open_repository(options)
-      env_path = ENV['DOLARHOY_DB']
-      path = options[:db] || (env_path unless env_path.to_s.empty?) || default_db_path
-      RateRepository.new(path)
+      RateRepository.new(db_path(options))
     rescue StandardError => e
       out.puts "❌ DB error: #{e.message}"
       nil
+    end
+
+    def db_path(options)
+      env_path = ENV['DOLARHOY_DB']
+      options[:db] || (env_path unless env_path.to_s.empty?) || default_db_path
+    end
+
+    def start_async(options)
+      existing = async_control.running_pid
+      if existing
+        out.puts "⚠️ Async already running (pid #{existing})"
+        return
+      end
+
+      args = ['--async-worker', '--interval', options[:interval].to_s, '--db', db_path(options)]
+      pid = async_control.start(args: args)
+      out.puts "✅ Async started (pid #{pid})"
+    rescue StandardError => e
+      out.puts "❌ Async error: #{e.message}"
+    end
+
+    def stop_async
+      pid = async_control.running_pid
+      unless pid
+        out.puts 'ℹ️ Async is not running'
+        return
+      end
+
+      if async_control.stop
+        out.puts "🛑 Async stopped (pid #{pid})"
+      else
+        out.puts "❌ Could not stop async process (pid #{pid})"
+      end
+    rescue StandardError => e
+      out.puts "❌ Async error: #{e.message}"
+    end
+
+    def async_control
+      @async_control ||= AsyncControl.new(
+        pid_path: File.join(async_dir, 'dolarhoy.pid'),
+        log_path: File.join(async_dir, 'dolarhoy.log')
+      )
+    end
+
+    def async_dir
+      ENV['DOLARHOY_RUN_DIR'] || File.join(Dir.home, '.local', 'share', 'dolarhoy')
+    end
+
+    def run_async_worker(options)
+      repository = open_repository(options)
+      return if repository.nil?
+
+      worker = AsyncWorker.new(
+        registry: registry, interval: options[:interval], repository: repository, out: out, error_out: out
+      )
+      worker.run
+    ensure
+      repository&.close
     end
 
     def history_since(options)
@@ -175,6 +246,16 @@ module DolarHoy
 
       if options[:days] && options[:days] <= 0
         out.puts '❌ --days must be positive'
+        return false
+      end
+
+      if options[:async_start] && options[:async_stop]
+        out.puts '❌ use either --async-start or --async-stop'
+        return false
+      end
+
+      if options[:async_start] && options[:no_store]
+        out.puts '❌ --async-start requires storage'
         return false
       end
 

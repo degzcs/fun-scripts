@@ -17,6 +17,9 @@
 #   dolarhoy --hours 6                           # TUI: load history from last 6 hours
 #   dolarhoy --days 7                            # TUI: load history from last 7 days
 # TUI keys: q quit, r refresh, s switch chart source, 1/2 select source, g growth day/month
+# Background collector (stores rates every 60s by default; override with --interval):
+#   dolarhoy --async-start                       # start background collector
+#   dolarhoy --async-stop                        # stop background collector
 
 require_relative 'lib/dolar_hoy'
 
