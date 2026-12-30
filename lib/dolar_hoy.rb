@@ -1,4 +1,5 @@
 require_relative 'dolar_hoy/errors'
+require_relative 'dolar_hoy/i18n'
 require_relative 'dolar_hoy/http_client'
 require_relative 'dolar_hoy/rate_scraper'
 require_relative 'dolar_hoy/scrapers/trading_economics_scraper'

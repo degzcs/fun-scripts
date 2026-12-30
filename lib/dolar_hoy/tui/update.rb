@@ -40,6 +40,7 @@ module DolarHoy
       def apply_results(state, results)
         snapshots = state.snapshots.dup
         history = state.history.transform_values(&:dup)
+        history_times = (state.history_times || {}).transform_values(&:dup)
 
         results.each do |result|
           snapshots[result.source] = result
@@ -47,11 +48,14 @@ module DolarHoy
 
           series = history[result.source] || []
           history[result.source] = (series + [result.rate]).last(HISTORY_LIMIT)
+          time_series = history_times[result.source] || []
+          history_times[result.source] = (time_series + [result.fetched_at || Time.now]).last(HISTORY_LIMIT)
         end
 
         state.dup.tap do |next_state|
           next_state.snapshots = snapshots
           next_state.history = history
+          next_state.history_times = history_times
           next_state.fetching = false
           next_state.status = results.all?(&:ok?) ? 'ok' : 'partial errors'
         end

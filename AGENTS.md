@@ -10,7 +10,7 @@
 
 ## Commands and tests
 
-- All tests: `ruby test/all.rb` (Minitest; currently 122 tests).
+- All tests: `ruby test/all.rb` (Minitest; currently 131 tests).
 - Single file: `ruby test/tui_test.rb`; single test: `ruby test/tui_test.rb -n /pattern/`.
 - Always run tests after TUI/CLI changes. Tests must not create `~/.local/share/dolarhoy`: `run_cli` in `test/dolar_hoy_test.rb` prepends `--no-store` unless `--db/--store/--no-store` is present. For manual CLI/async runs use `--no-store` or a temp `--db /tmp/...` (`DOLARHOY_DB`) and `DOLARHOY_RUN_DIR` for pid/log files.
 
@@ -21,4 +21,4 @@
 - Storage defaults ON (`~/.local/share/dolarhoy/rates.sqlite3`); `--no-store` disables it; precedence for path is `--db` > `DOLARHOY_DB` > default. Writes use `INSERT OR IGNORE` on `UNIQUE(source, fetched_at)` with UTC ISO8601(3) timestamps. `stats` groups growth by `substr(fetched_at, 1, 10|7)` and `size_bytes` includes `-wal`/`-shm`.
 - `--compare trm` requires `--rate`; `--rate` requires `--compare`. `--compare` always uses TRM/manual as reference and the listed source as comparison.
 - TUI keys: `q` quit, `r` refresh, `s` switch chart source, `1`/`2` select source, `g` toggle growth day/month (reloads stats). TUI redraws on state changes and SIGWINCH terminal resize (tmux pane resize); `Screen#draw` converts `\n` to `\r\n` because raw mode disables ONLCR.
-- View tests assert exact terminal dimensions (e.g. 80x24, narrow 40x15) and exact chart titles/heights; keep padding/truncation and `chart_height = [@height - fixed_size, 2].max` intact when editing `view.rb`.
+- UI defaults to English; `--spanish` switches TUI/CLI labels via `lib/dolar_hoy/i18n.rb` (State has `language`, default `:en`). Keep `en`/`es` string keys in sync. View tests assert exact terminal dimensions (e.g. 80x24, narrow 40x15) and exact chart titles/heights; keep padding/truncation and `chart_height = [@height - fixed_size, 2].max` intact when editing `view.rb`. History chart includes y-axis min/mid/max labels and an x-axis time span from `history_times` (seeded via `RateRepository#history_series`); keep `history`/`history_times` aligned.

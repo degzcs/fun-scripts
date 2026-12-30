@@ -75,6 +75,17 @@ class RateRepositoryTest < Minitest::Test
     assert_nil @repo.latest(:te)
   end
 
+  def test_history_series_returns_rates_with_timestamps
+    @repo.save_rate(:te, 3300.0, Time.utc(2026, 1, 1, 10))
+    @repo.save_rate(:te, 3350.0, Time.utc(2026, 1, 1, 11))
+
+    series = @repo.history_series(:te)
+
+    assert_equal [3300.0, 3350.0], series.map(&:first)
+    assert_equal [Time.utc(2026, 1, 1, 10), Time.utc(2026, 1, 1, 11)], series.map(&:last)
+    assert_equal [3300.0, 3350.0], @repo.history(:te)
+  end
+
   def test_stats_groups_by_day
     @repo.save_rate(:te, 1.0, Time.utc(2026, 12, 29, 10))
     @repo.save_rate(:te, 2.0, Time.utc(2026, 12, 30, 10))

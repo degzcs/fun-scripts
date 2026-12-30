@@ -21,7 +21,7 @@ module DolarHoy
         footer_lines = footer(state)
         header_lines = [header(state), '']
         card_lines = cards(state) + ['']
-        fixed_size = header_lines.size + card_lines.size + 1 + footer_lines.size
+        fixed_size = header_lines.size + card_lines.size + 1 + 1 + footer_lines.size
         chart_height = [@height - fixed_size, 2].max
         chart_lines = chart_section(state, chart_height)
         lines = header_lines + card_lines + chart_lines + footer_lines
@@ -34,7 +34,8 @@ module DolarHoy
 
       def header(state)
         left = " DOLAR HOY · USD/COP "
-        right = "cada #{format_interval(state.interval)} · q salir · r refrescar · s fuente · g día/mes "
+        controls = translate(state, :header_controls, interval: format_interval(state.interval))
+        right = " #{controls} "
         gap = [@width - visible_length(left) - visible_length(right), 1].max
         content = "#{left}#{' ' * gap}#{right}"
         "#{HEADER_BG}#{BOLD}#{truncate(content, @width)}#{RESET}"
@@ -77,7 +78,7 @@ module DolarHoy
                      elsif snapshot&.error
                        " 1 USD ≈ — COP"
                      else
-                       ' esperando datos...'
+                       " #{translate(state, :waiting_data)}"
                      end
 
         detail = detail_line(state, source, snapshot)
@@ -101,49 +102,120 @@ module DolarHoy
           sign = diff.negative? ? '' : '+'
           parts << color(color, "Δ #{sign}#{Formatter.format_cop(diff)} COP (#{Formatter.signed_number(pct)}%)")
         end
-        parts << color(DIM, "actualizado #{snapshot.fetched_at.strftime('%H:%M:%S')}") if snapshot&.fetched_at
-        parts << color(YELLOW, 'actualizando...') if state.fetching
+        if snapshot&.fetched_at
+          parts << color(DIM, translate(state, :updated_at, time: snapshot.fetched_at.strftime('%H:%M:%S')))
+        end
+        parts << color(YELLOW, translate(state, :updating)) if state.fetching
         parts.compact.empty? ? '' : " #{parts.join('  ')}"
       end
 
       def chart_section(state, chart_height)
         selected = state.selected
         values = state.history[selected] || []
+        times = history_times_for(state, selected, values.size)
         label = state_label(selected)
-        title = chart_title(label, values, state.filter)
-        lines = [" #{color(CYAN, "#{BOLD}Historial · #{label}#{RESET}")}#{color(DIM, title)}"]
+        title = chart_title(label, values, state.filter, language(state))
+        heading = translate(state, :history_chart, label: label)
+        lines = [" #{color(CYAN, "#{BOLD}#{heading}#{RESET}")}#{color(DIM, title)}"]
 
-        chart_width = [@width - 2, 4].max
         if values.size < 2
           chart_height.times do |index|
-            lines << (index.zero? ? " #{color(DIM, '(recolectando datos...)')}" : '')
+            lines << (index.zero? ? " #{color(DIM, translate(state, :collecting))}" : '')
           end
-        else
-          Chart.braille(values, width: chart_width, height: chart_height).each do |row|
-            lines << " #{color(CYAN, row)}"
-          end
+          lines << ''
+          return lines
         end
+
+        labels = y_axis_labels(values)
+        label_width = labels.values.map(&:length).max
+        chart_width = [@width - label_width - 4, 4].max
+        Chart.braille(values, width: chart_width, height: chart_height).each_with_index do |row, index|
+          y_label = y_axis_label(labels, label_width, index, chart_height)
+          lines << " #{color(GRAY, "#{y_label} │")} #{color(CYAN, row)}"
+        end
+        lines << x_axis_line(times, label_width, chart_width)
         lines
       end
 
-      def chart_title(label, values, filter)
-        base = if values.empty?
-                 " · #{label} · 0 muestras"
-               elsif values.size < 2
-                 " · #{values.size} muestras"
+      def history_times_for(state, source, expected_size)
+        all_times = state.respond_to?(:history_times) ? state.history_times : nil
+        times = all_times&.[](source) || []
+        times.size == expected_size ? times : []
+      end
+
+      def y_axis_labels(values)
+        min, max = values.minmax
+        {
+          max: Formatter.format_cop(max),
+          mid: Formatter.format_cop((min + max) / 2.0),
+          min: Formatter.format_cop(min)
+        }
+      end
+
+      def y_axis_label(labels, label_width, index, height)
+        text = if index.zero?
+                 labels[:max]
+               elsif index == height - 1
+                 labels[:min]
+               elsif index == height / 2
+                 labels[:mid]
                else
-                 " · #{values.size} muestras · mín #{Formatter.format_cop(values.min)}" \
-                 " · máx #{Formatter.format_cop(values.max)}"
+                 ''
                end
-        filter ? "#{base} · filtro: #{filter}" : base
+        text.rjust(label_width)
+      end
+
+      def x_axis_line(times, label_width, chart_width)
+        prefix = "#{' ' * label_width} └"
+        body = axis_body(times, chart_width + 1)
+        " #{color(GRAY, "#{prefix}#{body}")}"
+      end
+
+      def axis_body(times, body_width)
+        return '─' * body_width if times.size < 2
+
+        span = (times.last - times.first).abs
+        left = format_axis_time(times.first, span)
+        right = format_axis_time(times.last, span)
+        needed = left.length + right.length + 1
+        return '─' * body_width if needed > body_width
+
+        "#{left}#{'─' * (body_width - left.length - right.length)}#{right}"
+      end
+
+      def format_axis_time(time, span)
+        local = time.getlocal
+        if span >= 86_400
+          local.strftime('%d/%m %H:%M')
+        elsif span >= 60
+          local.strftime('%H:%M')
+        else
+          local.strftime('%H:%M:%S')
+        end
+      end
+
+      def chart_title(label, values, filter, language)
+        base = if values.empty?
+                 I18n.t(language, :chart_empty, label: label)
+               elsif values.size < 2
+                 I18n.t(language, :chart_single)
+               else
+                 I18n.t(
+                   language, :chart_multi,
+                   count: values.size, min: Formatter.format_cop(values.min),
+                   max: Formatter.format_cop(values.max)
+                 )
+               end
+        filter ? I18n.t(language, :chart_filter, base: base, filter: filter) : base
       end
 
       def footer(state)
         te = state.snapshots[:te]
         trm = state.snapshots[:trm]
+        language = language(state)
         lines = [
-          conversions_line(te, trm),
-          difference_line(te, trm),
+          conversions_line(te, trm, language),
+          difference_line(te, trm, language),
           *db_lines(state),
           status_line(state)
         ]
@@ -152,45 +224,69 @@ module DolarHoy
 
       def db_lines(state)
         stats = state.db_stats
-        return [color(DIM, 'DB: sin almacenamiento'), ''] unless stats
+        language = language(state)
+        return [color(DIM, I18n.t(language, :db_no_storage)), ''] unless stats
 
-        group_label = stats[:group] == :month ? 'mes' : 'día'
+        group = I18n.t(language, stats[:group] == :month ? :growth_month : :growth_day)
         summary = color(BOLD, "DB: #{Formatter.format_bytes(stats[:size_bytes])} · " \
-                             "#{rows_label(stats[:rows])} · " \
-                             "~#{Formatter.format_bytes(stats[:avg_row_bytes])}/fila")
-        summary += color(DIM, " · crecimiento por #{group_label} (g)")
+                             "#{rows_label(stats[:rows], language)} · " \
+                             "~#{Formatter.format_bytes(stats[:avg_row_bytes])}/#{I18n.t(language, :row_unit)}")
+        summary += color(DIM, I18n.t(language, :db_growth, group: group))
         periods_text = stats[:periods].map do |period|
-          "#{period[:label]}: #{rows_label(period[:rows])} (#{Formatter.format_bytes(period[:bytes])})"
+          "#{period[:label]}: #{rows_label(period[:rows], language)} " \
+            "(#{Formatter.format_bytes(period[:bytes])})"
         end.join(' · ')
-        growth = periods_text.empty? ? color(DIM, 'Sin registros aún') : periods_text
+        growth = periods_text.empty? ? color(DIM, I18n.t(language, :no_records)) : periods_text
         [summary, growth]
       end
 
-      def rows_label(count)
-        "#{Formatter.format_cop(count)} #{count == 1 ? 'fila' : 'filas'}"
+      def rows_label(count, language)
+        key = count == 1 ? :row : :rows
+        "#{Formatter.format_cop(count)} #{I18n.t(language, key)}"
       end
 
-      def conversions_line(te, trm)
+      def conversions_line(te, trm, language)
         parts = []
         parts << "1 USD = #{Formatter.format_cop(te.rate)} COP (TE)" if te&.ok?
         parts << "1 USD = #{Formatter.format_cop(trm.rate)} COP (TRM)" if trm&.ok?
-        parts.empty? ? color(DIM, 'esperando cotizaciones...') : color(BOLD, parts.join('  ·  '))
+        parts.empty? ? color(DIM, I18n.t(language, :waiting_quotes)) : color(BOLD, parts.join('  ·  '))
       end
 
-      def difference_line(te, trm)
-        return color(DIM, 'Diferencia TRM vs TE: —') unless te&.ok? && trm&.ok?
+      def difference_line(te, trm, language)
+        return color(DIM, I18n.t(language, :difference_none)) unless te&.ok? && trm&.ok?
 
         diff = trm.rate - te.rate
         pct = diff / te.rate * 100
         diff_color = diff.negative? ? RED : GREEN
         sign = diff.negative? ? '' : '+'
-        color(diff_color, "Diferencia TRM vs TE: #{sign}#{Formatter.format_cop(diff)} COP (#{Formatter.signed_number(pct)}%)")
+        amount = "#{sign}#{Formatter.format_cop(diff)} COP (#{Formatter.signed_number(pct)}%)"
+        color(diff_color, I18n.t(language, :difference, amount: amount))
       end
 
       def status_line(state)
         dot_color = state.fetching ? YELLOW : (state.status == 'ok' ? GREEN : RED)
         selected = state_label(state.selected)
-        "#{color(dot_color, '●')} #{state.status} · fuente: #{selected}"
+        status = display_status(state)
+        "#{color(dot_color, '●')} #{status} · #{translate(state, :source, source: selected)}"
+      end
+
+      def display_status(state)
+        key = {
+          'starting' => :status_starting,
+          'fetching...' => :status_fetching,
+          'ok' => :status_ok,
+          'partial errors' => :status_partial,
+          'refresh requested' => :status_refresh
+        }[state.status]
+        key ? translate(state, key) : state.status
+      end
+
+      def language(state)
+        state.respond_to?(:language) && state.language ? state.language : :en
+      end
+
+      def translate(state, key, **vars)
+        I18n.t(language(state), key, **vars)
       end
 
       def state_label(source)

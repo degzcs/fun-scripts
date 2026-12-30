@@ -32,7 +32,11 @@ module DolarHoy
     end
 
     def history(source, limit: nil, since: nil)
-      sql = +'SELECT rate FROM rates WHERE source = ?'
+      history_series(source, limit: limit, since: since).map(&:first)
+    end
+
+    def history_series(source, limit: nil, since: nil)
+      sql = +'SELECT rate, fetched_at FROM rates WHERE source = ?'
       params = [source.to_s]
       if since
         sql << ' AND fetched_at >= ?'
@@ -45,7 +49,7 @@ module DolarHoy
       end
 
       rows = @mutex.synchronize { @db.execute(sql, params) }
-      rows.map(&:first).reverse
+      rows.map { |rate, fetched_at| [rate, Time.iso8601(fetched_at)] }.reverse
     end
 
     def size_bytes

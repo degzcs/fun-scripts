@@ -14,7 +14,7 @@ module DolarHoy
         since = history_since(opts)
         TUI::App.new(
           registry: registry, out: out, interval: opts[:interval], repository: repository,
-          since: since, filter: history_filter_label(opts)
+          since: since, filter: history_filter_label(opts), language: opts[:language]
         )
       end
     end
@@ -66,7 +66,7 @@ module DolarHoy
         mode: nil, amount: nil, source: :te, compare: nil, rate: nil,
         once: false, tui: nil, interval: 60.0, store: false, db: nil,
         no_store: false, hours: nil, days: nil, async_start: false,
-        async_stop: false, async_worker: !worker_flag.nil?, info: false
+        async_stop: false, async_worker: !worker_flag.nil?, info: false, language: :en
       }
       cli_flags = options[:async_worker]
 
@@ -94,6 +94,7 @@ module DolarHoy
           cli_flags = true
         end
         opts.on('--info', 'Show async worker health and resource warnings', &info)
+        opts.on('--spanish', 'Use Spanish UI (default: English)') { options[:language] = :es }
         opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
           options[:source] = value.to_sym
           cli_flags = true
@@ -224,10 +225,15 @@ module DolarHoy
     end
 
     def history_filter_label(options)
-      return "últimas #{format_number(options[:hours])} h" if options[:hours]
-      return "últimos #{format_number(options[:days])} d" if options[:days]
+      language = options[:language]
+      if options[:hours]
+        return I18n.t(language, :filter_last_hours, n: format_number(options[:hours]))
+      end
+      if options[:days]
+        return I18n.t(language, :filter_last_days, n: format_number(options[:days]))
+      end
 
-      'recientes'
+      I18n.t(language, :filter_recent)
     end
 
     def default_db_path
@@ -235,48 +241,49 @@ module DolarHoy
     end
 
     def validate(options)
+      language = options[:language]
       if options[:rate] && !options[:compare]
-        out.puts '❌ --rate requires --compare'
+        out.puts I18n.t(language, :err_rate_requires_compare)
         return false
       end
 
       if options[:compare] == :trm && options[:rate].nil?
-        out.puts '❌ --compare trm requires --rate'
+        out.puts I18n.t(language, :err_compare_trm_requires_rate)
         return false
       end
 
       if options[:interval] <= 0
-        out.puts '❌ --interval must be positive'
+        out.puts I18n.t(language, :err_interval_positive)
         return false
       end
 
       if options[:hours] && options[:days]
-        out.puts '❌ use either --hours or --days'
+        out.puts I18n.t(language, :err_hours_or_days)
         return false
       end
 
       if options[:hours] && options[:hours] <= 0
-        out.puts '❌ --hours must be positive'
+        out.puts I18n.t(language, :err_hours_positive)
         return false
       end
 
       if options[:days] && options[:days] <= 0
-        out.puts '❌ --days must be positive'
+        out.puts I18n.t(language, :err_days_positive)
         return false
       end
 
       if options[:async_start] && options[:async_stop]
-        out.puts '❌ use either --async-start or --async-stop'
+        out.puts I18n.t(language, :err_async_start_stop)
         return false
       end
 
       if options[:async_start] && options[:no_store]
-        out.puts '❌ --async-start requires storage'
+        out.puts I18n.t(language, :err_async_requires_storage)
         return false
       end
 
       if options[:info] && (options[:async_start] || options[:async_stop])
-        out.puts '❌ --info cannot be combined with async start/stop'
+        out.puts I18n.t(language, :err_info_async_conflict)
         return false
       end
 
@@ -302,34 +309,52 @@ module DolarHoy
 
       diff = other - trm
       pct = diff / trm * 100
-      ref_header = manual ? 'Referencia (manual)' : 'TRM (oficial)'
-      ref_short = manual ? 'Referencia (manual)' : 'TRM'
+      language = options[:language]
+      ref_header = manual ? I18n.t(language, :compare_manual) : I18n.t(language, :compare_official)
+      ref_short = manual ? I18n.t(language, :compare_manual) : 'TRM'
 
+      language = options[:language]
       out.puts "#{ref_header}: 1 USD ≈ #{format_cop(trm)} COP"
       out.puts "#{registry.label_for(source)}: 1 USD ≈ #{format_cop(other)} COP"
-      out.puts "Diferencia: #{format_cop(diff)} COP (#{signed_number(pct)}%)"
+      out.puts I18n.t(
+        language, :compare_diff_line,
+        amount: format_cop(diff), pct: signed_number(pct)
+      )
 
       compare_conversion(options, trm, other, source, ref_short)
     end
 
     def compare_conversion(options, trm, other, source, ref_short)
       label = registry.label_for(source)
+      language = options[:language]
 
       case options[:mode]
       when :usd
         amount = options[:amount]
         trm_cop = amount * trm
         other_cop = amount * other
-        out.puts "#{format_number(amount)} USD con #{ref_short} ≈ #{format_cop(trm_cop)} COP"
-        out.puts "#{format_number(amount)} USD con #{label} ≈ #{format_cop(other_cop)} COP"
-        out.puts "Diferencia: #{format_cop(other_cop - trm_cop)} COP"
+        out.puts I18n.t(
+          language, :compare_usd_line,
+          amount: format_number(amount), label: ref_short, cop: format_cop(trm_cop)
+        )
+        out.puts I18n.t(
+          language, :compare_usd_line,
+          amount: format_number(amount), label: label, cop: format_cop(other_cop)
+        )
+        out.puts I18n.t(language, :compare_usd_diff, amount: format_cop(other_cop - trm_cop))
       when :cop
         amount = options[:amount]
         trm_usd = amount / trm
         other_usd = amount / other
-        out.puts "#{format_cop(amount)} COP con #{ref_short} ≈ #{format_number(trm_usd, 4)} USD"
-        out.puts "#{format_cop(amount)} COP con #{label} ≈ #{format_number(other_usd, 4)} USD"
-        out.puts "Diferencia: #{format_number(other_usd - trm_usd, 4)} USD"
+        out.puts I18n.t(
+          language, :compare_cop_line,
+          amount: format_cop(amount), label: ref_short, usd: format_number(trm_usd, 4)
+        )
+        out.puts I18n.t(
+          language, :compare_cop_line,
+          amount: format_cop(amount), label: label, usd: format_number(other_usd, 4)
+        )
+        out.puts I18n.t(language, :compare_cop_diff, amount: format_number(other_usd - trm_usd, 4))
       end
     end
   end

@@ -3,12 +3,13 @@ module DolarHoy
     class App
       def initialize(registry: SourceRegistry.default, out: $stdout, input: $stdin, interval: 60.0,
                      provider: nil, screen: nil, clock: -> { Time.now }, repository: nil, since: nil,
-                     filter: nil)
+                     filter: nil, language: :en)
         @registry = registry
         @interval = interval
         @repository = repository
         @since = since
         @filter = filter
+        @language = language
         @provider = provider || RateProvider.new(registry)
         @provider = PersistingProvider.new(@provider, repository) if repository
         @screen = screen || Screen.new(input: input, out: out)
@@ -19,7 +20,8 @@ module DolarHoy
 
       def run
         state = State.initial(
-          interval: @interval, sources: @registry.keys, selected: @registry.keys.first, filter: @filter
+          interval: @interval, sources: @registry.keys, selected: @registry.keys.first,
+          filter: @filter, language: @language
         )
         state = seed_history(state)
         state = load_stats(state)
@@ -71,14 +73,17 @@ module DolarHoy
       def seed_history(state)
         return state unless @repository
 
-        history = state.history.keys.to_h do |source|
+        series = state.history.keys.to_h do |source|
           if @since
-            [source, @repository.history(source, since: @since)]
+            [source, @repository.history_series(source, since: @since)]
           else
-            [source, @repository.history(source, limit: Update::HISTORY_LIMIT)]
+            [source, @repository.history_series(source, limit: Update::HISTORY_LIMIT)]
           end
         end
-        state.dup.tap { |next_state| next_state.history = history }
+        state.dup.tap do |next_state|
+          next_state.history = series.transform_values { |rows| rows.map(&:first) }
+          next_state.history_times = series.transform_values { |rows| rows.map(&:last) }
+        end
       end
 
       def drain(state)

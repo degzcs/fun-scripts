@@ -53,8 +53,10 @@ class UpdateTest < Minitest::Test
 
     assert_equal 5.0, state.interval
     assert_equal :te, state.selected
+    assert_equal :en, state.language
     assert_equal({}, state.snapshots)
     assert_equal({ te: [], trm: [] }, state.history)
+    assert_equal({ te: [], trm: [] }, state.history_times)
     refute state.fetching
     refute state.quit
   end
@@ -76,6 +78,8 @@ class UpdateTest < Minitest::Test
     assert_in_delta 3419.64, state.snapshots[:trm].rate, 0.001
     assert_equal [3489.55], state.history[:te]
     assert_equal [3419.64], state.history[:trm]
+    assert_equal [Time.at(0)], state.history_times[:te]
+    assert_equal [Time.at(0)], state.history_times[:trm]
     refute state.fetching
     assert_equal 'ok', state.status
   end
@@ -148,6 +152,12 @@ class UpdateTest < Minitest::Test
     state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: 'r'))
 
     assert_equal 'refresh requested', state.status
+  end
+
+  def test_initial_can_use_spanish
+    state = DolarHoy::TUI::State.initial(interval: 5.0, language: :es)
+
+    assert_equal :es, state.language
   end
 
   def test_select_source_message
@@ -246,6 +256,10 @@ class ViewTest < Minitest::Test
       trm: DolarHoy::RateResult.new(source: :trm, rate: 3419.64, fetched_at: Time.at(0), error: nil)
     }
     state.history = { te: [3480.0, 3489.55], trm: [3410.0, 3419.64] }
+    state.history_times = {
+      te: [Time.local(2026, 12, 30, 10, 0), Time.local(2026, 12, 30, 11, 0)],
+      trm: [Time.local(2026, 12, 30, 10, 0), Time.local(2026, 12, 30, 11, 0)]
+    }
     state.status = 'ok'
     state
   end
@@ -272,16 +286,39 @@ class ViewTest < Minitest::Test
 
     assert_includes output, 'Δ +9,55 COP (+0,27%)'
     assert_includes output, '1 USD = 3.489,55 COP (TE)'
-    assert_includes output, 'Diferencia TRM vs TE'
+    assert_includes output, 'TRM vs TE difference'
   end
 
   def test_renders_chart_title_with_min_max_and_samples
     output = rendered
 
-    assert_includes output, 'Historial · TradingEconomics'
-    assert_includes output, '2 muestras'
-    assert_includes output, 'mín 3.480'
-    assert_includes output, 'máx 3.489,55'
+    assert_includes output, 'History · TradingEconomics'
+    assert_includes output, '2 samples'
+    assert_includes output, 'min 3.480'
+    assert_includes output, 'max 3.489,55'
+  end
+
+  def test_renders_chart_y_axis_ticks_and_time_span
+    output = rendered
+
+    assert_includes output, '3.489,55 │'
+    assert_includes output, '3.484,78 │'
+    assert_includes output, '3.480 │'
+    assert_includes output, '└10:00'
+    assert_includes output, '11:00'
+  end
+
+  def test_renders_date_time_axis_for_multi_day_span
+    state = state_with_data
+    state.history_times[:te] = [
+      Time.local(2026, 12, 29, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+
+    output = rendered(state)
+
+    assert_includes output, '29/12 10:00'
+    assert_includes output, '30/12 11:00'
   end
 
   def test_renders_error_state
@@ -296,8 +333,8 @@ class ViewTest < Minitest::Test
   def test_renders_empty_state
     output = rendered(DolarHoy::TUI::State.initial(interval: 5.0))
 
-    assert_includes output, 'esperando datos...'
-    assert_includes output, 'recolectando datos'
+    assert_includes output, 'waiting for data...'
+    assert_includes output, 'collecting data'
   end
 
   def test_output_has_exact_height_and_width
@@ -319,7 +356,7 @@ class ViewTest < Minitest::Test
 
   def test_renders_filter_and_db_stats
     state = state_with_data
-    state.filter = 'últimos 7 d'
+    state.filter = 'last 7 d'
     state.db_stats = {
       size_bytes: 2048,
       rows: 1234,
@@ -332,12 +369,12 @@ class ViewTest < Minitest::Test
     }
     output = rendered(state, width: 120, height: 32)
 
-    assert_includes output, 'filtro: últimos 7 d'
+    assert_includes output, 'filter: last 7 d'
     assert_includes output, 'DB: 2,0 KB'
-    assert_includes output, '1.234 filas'
-    assert_includes output, '~40 B/fila'
-    assert_includes output, 'crecimiento por día'
-    assert_includes output, '2026-12-29: 1.440 filas (56,2 KB)'
+    assert_includes output, '1.234 rows'
+    assert_includes output, '~40 B/row'
+    assert_includes output, 'growth by day'
+    assert_includes output, '2026-12-29: 1.440 rows (56,2 KB)'
   end
 
   def test_renders_month_growth_and_no_storage
@@ -347,11 +384,28 @@ class ViewTest < Minitest::Test
       periods: [{ label: '2026-12', rows: 20, bytes: 2040 }]
     }
     output = rendered(state, width: 120, height: 32)
-    assert_includes output, 'crecimiento por mes'
-    assert_includes output, '2026-12: 20 filas (2,0 KB)'
+    assert_includes output, 'growth by month'
+    assert_includes output, '2026-12: 20 rows (2,0 KB)'
 
     state.db_stats = nil
-    assert_includes rendered(state), 'DB: sin almacenamiento'
+    assert_includes rendered(state), 'DB: storage disabled'
+  end
+
+  def test_renders_spanish_when_selected
+    state = state_with_data
+    state.language = :es
+    output = rendered(state)
+
+    assert_includes output, 'Historial · TradingEconomics'
+    assert_includes output, '2 muestras'
+    assert_includes output, 'mín 3.480'
+    assert_includes output, 'Diferencia TRM vs TE'
+    assert_includes output, 'cada 5s · q salir · r refrescar · s fuente · g día/mes'
+
+    empty = DolarHoy::TUI::State.initial(interval: 5.0, language: :es)
+    empty_output = rendered(empty)
+    assert_includes empty_output, 'esperando datos...'
+    assert_includes empty_output, 'recolectando datos'
   end
 
   def test_render_is_pure
@@ -431,6 +485,7 @@ class AppTest < Minitest::Test
       state = app.run
 
       assert_equal [3300.0, 3350.0], state.history[:te]
+      assert_equal [Time.at(100), Time.at(200)], state.history_times[:te]
       assert_equal [], state.history[:trm]
       repository.close
     end
@@ -520,6 +575,21 @@ class AppTest < Minitest::Test
     assert_equal 15, resized_frame.first.lines.size
     assert_includes resized_frame.first, 'DOLAR HOY'
     assert state.quit
+  end
+
+  def test_app_uses_selected_language
+    screen = FakeScreen.new(['q'])
+    app = DolarHoy::TUI::App.new(
+      registry: DolarHoy::SourceRegistry.default,
+      provider: FakeProvider.new,
+      screen: screen,
+      language: :es
+    )
+
+    state = app.run
+
+    assert_equal :es, state.language
+    assert_includes screen.frames.first, 'Historial ·'
   end
 
   def test_runs_loop_and_quits_on_q

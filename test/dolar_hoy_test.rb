@@ -213,6 +213,46 @@ class CliTest < DolarHoyTestCase
     assert_match(/\A❌ /, run_cli(['--tui', '--interval', '0']).first)
   end
 
+  def test_spanish_option_is_passed_to_tui
+    captured = nil
+    fake_tui = Struct.new(:run) do
+      def run
+        :ok
+      end
+    end.new
+    cli = DolarHoy::CLI.new(
+      registry: DolarHoy::SourceRegistry.default(http: build_http),
+      out: StringIO.new,
+      tui_factory: lambda do |opts, _repository|
+        captured = opts
+        fake_tui
+      end
+    )
+    cli.run(['--spanish', '--no-store'])
+
+    assert_equal :es, captured[:language]
+  end
+
+  def test_default_language_is_english
+    captured = nil
+    fake_tui = Struct.new(:run) do
+      def run
+        :ok
+      end
+    end.new
+    cli = DolarHoy::CLI.new(
+      registry: DolarHoy::SourceRegistry.default(http: build_http),
+      out: StringIO.new,
+      tui_factory: lambda do |opts, _repository|
+        captured = opts
+        fake_tui
+      end
+    )
+    cli.run(['--no-store'])
+
+    assert_equal :en, captured[:language]
+  end
+
   def test_hours_option_is_passed_to_tui
     captured = nil
     fake_tui = Struct.new(:run) do
@@ -272,9 +312,9 @@ class CliTest < DolarHoyTestCase
 
   def test_compare_te
     expected = [
-      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TRM (official): 1 USD ≈ 3.419,64 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: 69,91 COP (+2,04%)'
+      'Difference: 69,91 COP (+2,04%)'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te'])
@@ -282,12 +322,12 @@ class CliTest < DolarHoyTestCase
 
   def test_compare_te_with_usd
     expected = [
-      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TRM (official): 1 USD ≈ 3.419,64 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: 69,91 COP (+2,04%)',
-      '1 USD con TRM ≈ 3.419,64 COP',
-      '1 USD con TradingEconomics ≈ 3.489,55 COP',
-      'Diferencia: 69,91 COP'
+      'Difference: 69,91 COP (+2,04%)',
+      '1 USD with TRM ≈ 3.419,64 COP',
+      '1 USD with TradingEconomics ≈ 3.489,55 COP',
+      'Difference: 69,91 COP'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te', '--usd', '1'])
@@ -295,15 +335,25 @@ class CliTest < DolarHoyTestCase
 
   def test_compare_te_with_cop
     expected = [
-      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TRM (official): 1 USD ≈ 3.419,64 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: 69,91 COP (+2,04%)',
-      '3.419,64 COP con TRM ≈ 1 USD',
-      '3.419,64 COP con TradingEconomics ≈ 0.98 USD',
-      'Diferencia: -0.02 USD'
+      'Difference: 69,91 COP (+2,04%)',
+      '3.419,64 COP with TRM ≈ 1 USD',
+      '3.419,64 COP with TradingEconomics ≈ 0.98 USD',
+      'Difference: -0.02 USD'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te', '--cop', '3419.64'])
+  end
+
+  def test_spanish_option_uses_spanish_compare_output
+    expected = [
+      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: 69,91 COP (+2,04%)'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--spanish'])
   end
 
   def test_manual_rate_without_compare_is_rejected
@@ -313,9 +363,9 @@ class CliTest < DolarHoyTestCase
   def test_compare_with_manual_rate_does_not_use_trm
     http = FakeHttp.new(TE_URL => TE_HTML)
     expected = [
-      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'Reference (manual): 1 USD ≈ 3.500 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: -10,45 COP (-0,30%)'
+      'Difference: -10,45 COP (-0,30%)'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500'], http: http)
@@ -324,12 +374,12 @@ class CliTest < DolarHoyTestCase
   def test_compare_with_manual_rate_and_usd
     http = FakeHttp.new(TE_URL => TE_HTML)
     expected = [
-      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'Reference (manual): 1 USD ≈ 3.500 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: -10,45 COP (-0,30%)',
-      '1 USD con Referencia (manual) ≈ 3.500 COP',
-      '1 USD con TradingEconomics ≈ 3.489,55 COP',
-      'Diferencia: -10,45 COP'
+      'Difference: -10,45 COP (-0,30%)',
+      '1 USD with Reference (manual) ≈ 3.500 COP',
+      '1 USD with TradingEconomics ≈ 3.489,55 COP',
+      'Difference: -10,45 COP'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500', '--usd', '1'], http: http)
@@ -338,12 +388,12 @@ class CliTest < DolarHoyTestCase
   def test_compare_with_manual_rate_and_cop
     http = FakeHttp.new(TE_URL => TE_HTML)
     expected = [
-      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'Reference (manual): 1 USD ≈ 3.500 COP',
       'TradingEconomics: 1 USD ≈ 3.489,55 COP',
-      'Diferencia: -10,45 COP (-0,30%)',
-      '3.500 COP con Referencia (manual) ≈ 1 USD',
-      '3.500 COP con TradingEconomics ≈ 1.003 USD',
-      'Diferencia: 0.003 USD'
+      'Difference: -10,45 COP (-0,30%)',
+      '3.500 COP with Reference (manual) ≈ 1 USD',
+      '3.500 COP with TradingEconomics ≈ 1.003 USD',
+      'Difference: 0.003 USD'
     ]
 
     assert_equal expected, run_cli(['--compare', 'te', '--rate', '3500', '--cop', '3500'], http: http)
@@ -387,12 +437,12 @@ class CliTest < DolarHoyTestCase
   def test_compare_trm_with_manual_rate_and_usd
     http = FakeHttp.new(TE_URL => TE_HTML, TRM_URL => TRM_JSON)
     expected = [
-      'Referencia (manual): 1 USD ≈ 3.500 COP',
+      'Reference (manual): 1 USD ≈ 3.500 COP',
       'TRM: 1 USD ≈ 3.419,64 COP',
-      'Diferencia: -80,36 COP (-2,30%)',
-      '8100 USD con Referencia (manual) ≈ 28.350.000 COP',
-      '8100 USD con TRM ≈ 27.699.084 COP',
-      'Diferencia: -650.916 COP'
+      'Difference: -80,36 COP (-2,30%)',
+      '8100 USD with Reference (manual) ≈ 28.350.000 COP',
+      '8100 USD with TRM ≈ 27.699.084 COP',
+      'Difference: -650.916 COP'
     ]
 
     assert_equal expected, run_cli(['--compare', 'trm', '--usd', '8100', '--rate', '3500'], http: http)

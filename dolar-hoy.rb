@@ -15,6 +15,7 @@
 #   dolarhoy --db rates.sqlite3 --once           # use a custom SQLite DB
 #   DOLARHOY_DB=rates.sqlite3 dolarhoy           # custom DB path via env var
 #   dolarhoy --hours 6                           # TUI: load history from last 6 hours
+#   dolarhoy --spanish                           # use Spanish UI (default: English)
 #   dolarhoy --days 7                            # TUI: load history from last 7 days
 # TUI keys: q quit, r refresh, s switch chart source, 1/2 select source, g growth day/month
 # Background collector (stores rates every 60s by default; override with --interval):
