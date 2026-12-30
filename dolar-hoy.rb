@@ -4,161 +4,253 @@ require 'nokogiri'
 require 'optparse'
 require 'json'
 
-class DolarHoy
-  URL = 'https://tradingeconomics.com/colombia/currency'
-  TRM_URL = 'https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=1&$order=vigenciadesde DESC'
-  USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+module DolarHoy
+  class Error < StandardError; end
+  class HttpError < Error; end
+  class ParseError < Error; end
+  class UnknownSourceError < Error; end
 
-  def initialize
-    @rate = nil
-  end
+  class HttpClient
+    USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' \
+                 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
-  def run(argv)
-    mode = nil
-    amount = nil
-    source = :te
-    compare = nil
+    def get(url, accept: 'text/html,application/xhtml+xml')
+      uri = URI(url)
+      request = Net::HTTP::Get.new(uri)
+      request['User-Agent'] = USER_AGENT
+      request['Accept'] = accept
+      response = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
+      raise HttpError, "Request failed with HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 
-    OptionParser.new do |opts|
-      opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT] [--source te|trm] [--compare SOURCE]'
-      opts.on('--source SOURCE', %w[te trm], 'Rate source: te (default) or trm') do |value|
-        source = value.to_sym
-      end
-      opts.on('--compare SOURCE', %w[te], 'Compare official TRM with another source') do |value|
-        compare = value.to_sym
-      end
-      opts.on('--cop AMOUNT', Float, 'Convert COP to USD') do |value|
-        mode = :cop
-        amount = value
-      end
-      opts.on('--usd AMOUNT', Float, 'Convert USD to COP') do |value|
-        mode = :usd
-        amount = value
-      end
-    end.parse!(argv)
-
-    return compare_rates(compare, mode, amount) if compare
-
-    rate = fetch_rate(source)
-    return unless rate
-
-    case mode
-    when :cop
-      usd = amount / rate
-      puts "#{format_cop(amount)} COP ≈ #{usd == usd.to_i ? usd.to_i : usd.round(4)} USD"
-    when :usd
-      puts "#{format_number(amount)} USD ≈ #{format_cop(amount * rate)} COP"
-    else
-      puts "💵 1 USD ≈ #{format_cop(rate)} COP"
+      response.body
     end
   end
 
-  private
+  class RateScraper
+    def initialize(http: HttpClient.new)
+      @http = http
+    end
 
-  def format_number(number, decimals = 2)
-    number == number.to_i ? number.to_i.to_s : number.round(decimals).to_s
-  end
+    def self.label
+      name
+    end
 
-  def format_cop(number, decimals = 2)
-    sign = number.negative? ? '-' : ''
-    rounded = format("%.#{decimals}f", number.abs)
-    integer, fraction = rounded.split('.')
-    grouped = integer.reverse.scan(/\d{1,3}/).map(&:reverse).reverse.join('.')
-    fraction = fraction.sub(/0+\z/, '')
-    fraction.empty? ? "#{sign}#{grouped}" : "#{sign}#{grouped},#{fraction}"
-  end
+    def fetch
+      raise NotImplementedError
+    end
 
-  def signed_number(number, decimals = 2)
-    format("%+.#{decimals}f", number).tr('.', ',')
-  end
+    private
 
-  def compare_rates(source, mode, amount)
-    trm = fetch_rate(:trm)
-    return unless trm
+    attr_reader :http
 
-    other = fetch_rate(source)
-    return unless other
+    def parse_number(text)
+      raise ParseError, 'Could not parse the USD/COP rate' unless text && text.match(/[\d,]+(\.\d+)?/)
 
-    diff = other - trm
-    pct = diff / trm * 100
-
-    puts "TRM (oficial): 1 USD ≈ #{format_cop(trm)} COP"
-    puts "#{source_label(source)}: 1 USD ≈ #{format_cop(other)} COP"
-    puts "Diferencia: #{format_cop(diff)} COP (#{signed_number(pct)}%)"
-
-    case mode
-    when :usd
-      trm_cop = amount * trm
-      other_cop = amount * other
-      puts "#{format_number(amount)} USD con TRM ≈ #{format_cop(trm_cop)} COP"
-      puts "#{format_number(amount)} USD con #{source_label(source)} ≈ #{format_cop(other_cop)} COP"
-      puts "Diferencia: #{format_cop(other_cop - trm_cop)} COP"
-    when :cop
-      trm_usd = amount / trm
-      other_usd = amount / other
-      puts "#{format_cop(amount)} COP con TRM ≈ #{format_number(trm_usd, 4)} USD"
-      puts "#{format_cop(amount)} COP con #{source_label(source)} ≈ #{format_number(other_usd, 4)} USD"
-      puts "Diferencia: #{format_number(other_usd - trm_usd, 4)} USD"
+      text.strip.delete(',').to_f
     end
   end
 
-  def source_label(source)
-    source == :trm ? 'TRM' : 'TradingEconomics'
+  class TradingEconomicsScraper < RateScraper
+    URL = 'https://tradingeconomics.com/colombia/currency'
+
+    def self.label
+      'TradingEconomics'
+    end
+
+    def fetch
+      doc = Nokogiri::HTML(http.get(URL))
+      rate_text = actual_cell(doc) ||
+                  doc.at_css('meta[name="description"]')&.[]('content')
+                     &.match(/exchange rate (?:rose|fell|remained|stood) to ([\d,.]+)/)&.[](1)
+      parse_number(rate_text)
+    end
+
+    private
+
+    def actual_cell(doc)
+      doc.at_css('.table-responsive table tr:nth-child(2) td:nth-child(2)')&.text
+    end
   end
 
-  def fetch_rate(source)
-    source == :trm ? fetch_trm_rate : fetch_te_rate
+  class TrmScraper < RateScraper
+    URL = 'https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=1&$order=vigenciadesde DESC'
+
+    def self.label
+      'TRM'
+    end
+
+    def fetch
+      body = http.get(URL, accept: 'application/json')
+      data = JSON.parse(body)
+      parse_number(data.first&.[]('valor'))
+    rescue JSON::ParserError
+      raise ParseError, 'Could not parse the USD/COP rate'
+    end
   end
 
-  def fetch_te_rate
-    response = get(URL)
-    return handle_failure(response) unless response.is_a?(Net::HTTPSuccess)
+  class SourceRegistry
+    def initialize(http: HttpClient.new)
+      @http = http
+      @scrapers = {}
+    end
 
-    doc = Nokogiri::HTML(response.body)
-    rate_text = actual_cell(doc) ||
-                doc.at_css('meta[name="description"]')&.[]('content')
-                   &.match(/exchange rate (?:rose|fell|remained|stood) to ([\d,.]+)/)&.[](1)
+    def register(key, scraper_class)
+      @scrapers[key.to_sym] = scraper_class
+      self
+    end
 
-    parse_rate(rate_text)
+    def keys
+      @scrapers.keys
+    end
+
+    def compare_keys
+      keys - [:trm]
+    end
+
+    def label_for(key)
+      scraper_class_for(key).label
+    end
+
+    def fetch_rate(key)
+      scraper_for(key).fetch
+    end
+
+    def self.default(http: HttpClient.new)
+      new(http: http)
+        .register(:te, TradingEconomicsScraper)
+        .register(:trm, TrmScraper)
+    end
+
+    private
+
+    def scraper_for(key)
+      scraper_class_for(key).new(http: @http)
+    end
+
+    def scraper_class_for(key)
+      @scrapers.fetch(key.to_sym) { raise UnknownSourceError, "Unknown source: #{key}" }
+    end
   end
 
-  def fetch_trm_rate
-    response = get(TRM_URL, accept: 'application/json')
-    return handle_failure(response) unless response.is_a?(Net::HTTPSuccess)
+  class CLI
+    def initialize(registry: SourceRegistry.default, out: $stdout)
+      @registry = registry
+      @out = out
+    end
 
-    data = JSON.parse(response.body)
-    value = data.first&.[]('valor')
-    parse_rate(value)
-  rescue JSON::ParserError
-    puts '❌ Could not parse the TRM rate'
-    nil
-  end
+    def run(argv)
+      options = parse_options(argv)
+      return unless options
+      return compare_rates(options) if options[:compare]
 
-  def parse_rate(rate_text)
-    if rate_text && rate_text.match(/[\d,]+(\.\d+)?/)
-      @rate = rate_text.strip.delete(',').to_f
-    else
-      puts '❌ Could not parse the USD/COP rate'
+      rate = fetch_rate(options[:source])
+      return unless rate
+
+      case options[:mode]
+      when :cop
+        usd = options[:amount] / rate
+        out.puts "#{format_cop(options[:amount])} COP ≈ #{format_number(usd, 4)} USD"
+      when :usd
+        out.puts "#{format_number(options[:amount])} USD ≈ #{format_cop(options[:amount] * rate)} COP"
+      else
+        out.puts "💵 1 USD ≈ #{format_cop(rate)} COP"
+      end
+    end
+
+    private
+
+    attr_reader :registry, :out
+
+    def parse_options(argv)
+      options = { mode: nil, amount: nil, source: :te, compare: nil }
+
+      OptionParser.new do |opts|
+        opts.banner = 'Usage: dolarhoy [--cop AMOUNT | --usd AMOUNT] [--source SOURCE] [--compare SOURCE]'
+        opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
+          options[:source] = value.to_sym
+        end
+        opts.on('--compare SOURCE', registry.compare_keys.map(&:to_s), 'Compare official TRM with another source') do |value|
+          options[:compare] = value.to_sym
+        end
+        opts.on('--cop AMOUNT', Float, 'Convert COP to USD') do |value|
+          options[:mode] = :cop
+          options[:amount] = value
+        end
+        opts.on('--usd AMOUNT', Float, 'Convert USD to COP') do |value|
+          options[:mode] = :usd
+          options[:amount] = value
+        end
+      end.parse!(argv)
+
+      options
+    rescue OptionParser::ParseError => e
+      out.puts "❌ #{e.message}"
       nil
     end
-  end
 
-  def handle_failure(response)
-    puts "❌ Request failed with HTTP #{response.code}"
-    nil
-  end
+    def fetch_rate(source)
+      registry.fetch_rate(source)
+    rescue Error => e
+      out.puts "❌ #{e.message}"
+      nil
+    end
 
-  def actual_cell(doc)
-    doc.at_css('.table-responsive table tr:nth-child(2) td:nth-child(2)')&.text
-  end
+    def compare_rates(options)
+      trm = fetch_rate(:trm)
+      return unless trm
 
-  def get(url, accept: 'text/html,application/xhtml+xml')
-    uri = URI(url)
-    request = Net::HTTP::Get.new(uri)
-    request['User-Agent'] = USER_AGENT
-    request['Accept'] = accept
-    Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
+      source = options[:compare]
+      other = fetch_rate(source)
+      return unless other
+
+      diff = other - trm
+      pct = diff / trm * 100
+
+      out.puts "TRM (oficial): 1 USD ≈ #{format_cop(trm)} COP"
+      out.puts "#{registry.label_for(source)}: 1 USD ≈ #{format_cop(other)} COP"
+      out.puts "Diferencia: #{format_cop(diff)} COP (#{signed_number(pct)}%)"
+
+      compare_conversion(options, trm, other, source)
+    end
+
+    def compare_conversion(options, trm, other, source)
+      label = registry.label_for(source)
+
+      case options[:mode]
+      when :usd
+        amount = options[:amount]
+        trm_cop = amount * trm
+        other_cop = amount * other
+        out.puts "#{format_number(amount)} USD con TRM ≈ #{format_cop(trm_cop)} COP"
+        out.puts "#{format_number(amount)} USD con #{label} ≈ #{format_cop(other_cop)} COP"
+        out.puts "Diferencia: #{format_cop(other_cop - trm_cop)} COP"
+      when :cop
+        amount = options[:amount]
+        trm_usd = amount / trm
+        other_usd = amount / other
+        out.puts "#{format_cop(amount)} COP con TRM ≈ #{format_number(trm_usd, 4)} USD"
+        out.puts "#{format_cop(amount)} COP con #{label} ≈ #{format_number(other_usd, 4)} USD"
+        out.puts "Diferencia: #{format_number(other_usd - trm_usd, 4)} USD"
+      end
+    end
+
+    def format_number(number, decimals = 2)
+      number == number.to_i ? number.to_i.to_s : number.round(decimals).to_s
+    end
+
+    def format_cop(number, decimals = 2)
+      sign = number.negative? ? '-' : ''
+      rounded = format("%.#{decimals}f", number.abs)
+      integer, fraction = rounded.split('.')
+      grouped = integer.reverse.scan(/\d{1,3}/).map(&:reverse).reverse.join('.')
+      fraction = fraction.sub(/0+\z/, '')
+      fraction.empty? ? "#{sign}#{grouped}" : "#{sign}#{grouped},#{fraction}"
+    end
+
+    def signed_number(number, decimals = 2)
+      format("%+.#{decimals}f", number).tr('.', ',')
+    end
   end
 end
 
-DolarHoy.new.run(ARGV) if __FILE__ == $PROGRAM_NAME
+DolarHoy::CLI.new.run(ARGV) if __FILE__ == $PROGRAM_NAME

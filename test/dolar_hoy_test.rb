@@ -1,0 +1,275 @@
+require 'minitest/autorun'
+require 'stringio'
+require_relative '../dolar-hoy'
+
+class FakeHttp
+  attr_reader :requests
+
+  def initialize(responses)
+    @responses = responses
+    @requests = []
+  end
+
+  def get(url, accept: nil)
+    @requests << [url, accept]
+    response = @responses.fetch(url)
+    raise response if response.is_a?(Exception)
+
+    response
+  end
+end
+
+class DolarHoyTestCase < Minitest::Test
+  TE_URL = DolarHoy::TradingEconomicsScraper::URL
+  TRM_URL = DolarHoy::TrmScraper::URL
+
+  TE_HTML = <<~HTML
+    <html>
+      <head>
+        <meta name="description" content="The USD/COP exchange rate rose to 3,483.5600 on December 30, 2026, up 1.68%.">
+      </head>
+      <body>
+        <div class="table-responsive">
+          <table>
+            <tr><th></th><th>Actual</th><th>Previous</th></tr>
+            <tr><td></td><td>3489.55</td><td>3426.03</td></tr>
+          </table>
+        </div>
+      </body>
+    </html>
+  HTML
+
+  TE_META_ONLY_HTML = <<~HTML
+    <html>
+      <head>
+        <meta name="description" content="The USD/COP exchange rate rose to 3,483.5600 on December 30, 2026, up 1.68%.">
+      </head>
+      <body></body>
+    </html>
+  HTML
+
+  TE_NO_RATE_HTML = '<html><head></head><body></body></html>'
+
+  TRM_JSON = '[{"valor":"3419.64","unidad":"COP","vigenciadesde":"2026-12-30T00:00:00.000"}]'
+
+  def build_http(te_body: TE_HTML, trm_body: TRM_JSON)
+    FakeHttp.new(TE_URL => te_body, TRM_URL => trm_body)
+  end
+
+  def run_cli(args, http: build_http)
+    out = StringIO.new
+    registry = DolarHoy::SourceRegistry.default(http: http)
+    DolarHoy::CLI.new(registry: registry, out: out).run(args)
+    out.string.lines.map(&:chomp)
+  end
+end
+
+class TradingEconomicsScraperTest < DolarHoyTestCase
+  def test_parses_rate_from_actual_cell
+    scraper = DolarHoy::TradingEconomicsScraper.new(http: build_http)
+
+    assert_in_delta 3489.55, scraper.fetch, 0.001
+  end
+
+  def test_falls_back_to_meta_description
+    scraper = DolarHoy::TradingEconomicsScraper.new(http: build_http(te_body: TE_META_ONLY_HTML))
+
+    assert_in_delta 3483.56, scraper.fetch, 0.001
+  end
+
+  def test_raises_parse_error_when_rate_missing
+    scraper = DolarHoy::TradingEconomicsScraper.new(http: build_http(te_body: TE_NO_RATE_HTML))
+
+    error = assert_raises(DolarHoy::ParseError) { scraper.fetch }
+    assert_equal 'Could not parse the USD/COP rate', error.message
+  end
+
+  def test_label
+    assert_equal 'TradingEconomics', DolarHoy::TradingEconomicsScraper.label
+  end
+end
+
+class TrmScraperTest < DolarHoyTestCase
+  def test_parses_trm_value
+    scraper = DolarHoy::TrmScraper.new(http: build_http)
+
+    assert_in_delta 3419.64, scraper.fetch, 0.001
+  end
+
+  def test_requests_json_accept_header
+    http = build_http
+    DolarHoy::TrmScraper.new(http: http).fetch
+
+    assert_equal [[TRM_URL, 'application/json']], http.requests
+  end
+
+  def test_raises_parse_error_on_invalid_json
+    scraper = DolarHoy::TrmScraper.new(http: build_http(trm_body: 'not json'))
+
+    assert_raises(DolarHoy::ParseError) { scraper.fetch }
+  end
+
+  def test_raises_parse_error_when_value_missing
+    scraper = DolarHoy::TrmScraper.new(http: build_http(trm_body: '[{}]'))
+
+    assert_raises(DolarHoy::ParseError) { scraper.fetch }
+  end
+
+  def test_label
+    assert_equal 'TRM', DolarHoy::TrmScraper.label
+  end
+end
+
+class SourceRegistryTest < DolarHoyTestCase
+  def test_default_registers_te_and_trm
+    registry = DolarHoy::SourceRegistry.default(http: build_http)
+
+    assert_equal %i[te trm], registry.keys
+    assert_equal 'TradingEconomics', registry.label_for(:te)
+    assert_equal 'TRM', registry.label_for(:trm)
+  end
+
+  def test_fetch_rate_delegates_to_scraper
+    registry = DolarHoy::SourceRegistry.default(http: build_http)
+
+    assert_in_delta 3419.64, registry.fetch_rate(:trm), 0.001
+  end
+
+  def test_unknown_source_raises
+    registry = DolarHoy::SourceRegistry.default(http: build_http)
+
+    error = assert_raises(DolarHoy::UnknownSourceError) { registry.fetch_rate(:foo) }
+    assert_equal 'Unknown source: foo', error.message
+  end
+
+  def test_registering_a_new_source_is_easy
+    custom = Class.new(DolarHoy::RateScraper) do
+      def self.label = 'Custom'
+
+      def fetch = 4000.0
+    end
+
+    registry = DolarHoy::SourceRegistry.default(http: build_http).register(:custom, custom)
+
+    assert_equal 4000.0, registry.fetch_rate(:custom)
+    assert_equal 'Custom', registry.label_for(:custom)
+    assert_includes registry.compare_keys, :custom
+  end
+end
+
+class CliTest < DolarHoyTestCase
+  def test_default_prints_rate
+    assert_equal ['💵 1 USD ≈ 3.489,55 COP'], run_cli([])
+  end
+
+  def test_usd_conversion
+    assert_equal ['1 USD ≈ 3.489,55 COP'], run_cli(['--usd', '1'])
+  end
+
+  def test_usd_conversion_with_decimals
+    assert_equal ['1.5 USD ≈ 5.234,32 COP'], run_cli(['--usd', '1.5'])
+  end
+
+  def test_cop_conversion
+    assert_equal ['1 COP ≈ 0.0003 USD'], run_cli(['--cop', '1'])
+  end
+
+  def test_cop_conversion_formats_amount_and_exact_usd
+    assert_equal ['3.489,55 COP ≈ 1 USD'], run_cli(['--cop', '3489.55'])
+  end
+
+  def test_source_trm
+    assert_equal ['1 USD ≈ 3.419,64 COP'], run_cli(['--usd', '1', '--source', 'trm'])
+  end
+
+  def test_cop_with_source_trm
+    assert_equal ['3.419,64 COP ≈ 1 USD'], run_cli(['--cop', '3419.64', '--source', 'trm'])
+  end
+
+  def test_compare_te
+    expected = [
+      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: 69,91 COP (+2,04%)'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te'])
+  end
+
+  def test_compare_te_with_usd
+    expected = [
+      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: 69,91 COP (+2,04%)',
+      '1 USD con TRM ≈ 3.419,64 COP',
+      '1 USD con TradingEconomics ≈ 3.489,55 COP',
+      'Diferencia: 69,91 COP'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--usd', '1'])
+  end
+
+  def test_compare_te_with_cop
+    expected = [
+      'TRM (oficial): 1 USD ≈ 3.419,64 COP',
+      'TradingEconomics: 1 USD ≈ 3.489,55 COP',
+      'Diferencia: 69,91 COP (+2,04%)',
+      '3.419,64 COP con TRM ≈ 1 USD',
+      '3.419,64 COP con TradingEconomics ≈ 0.98 USD',
+      'Diferencia: -0.02 USD'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'te', '--cop', '3419.64'])
+  end
+
+  def test_http_error_is_reported
+    http = FakeHttp.new(TE_URL => DolarHoy::HttpError.new('Request failed with HTTP 403'), TRM_URL => TRM_JSON)
+
+    assert_equal ['❌ Request failed with HTTP 403'], run_cli(['--usd', '1'], http: http)
+  end
+
+  def test_parse_error_is_reported
+    http = build_http(te_body: TE_NO_RATE_HTML)
+
+    assert_equal ['❌ Could not parse the USD/COP rate'], run_cli(['--usd', '1'], http: http)
+  end
+
+  def test_compare_stops_if_trm_fails
+    http = FakeHttp.new(TE_URL => TE_HTML, TRM_URL => DolarHoy::HttpError.new('Request failed with HTTP 500'))
+
+    assert_equal ['❌ Request failed with HTTP 500'], run_cli(['--compare', 'te'], http: http)
+  end
+
+  def test_compare_stops_if_other_source_fails
+    http = FakeHttp.new(TE_URL => DolarHoy::HttpError.new('Request failed with HTTP 500'), TRM_URL => TRM_JSON)
+
+    assert_equal ['❌ Request failed with HTTP 500'], run_cli(['--compare', 'te'], http: http)
+  end
+
+  def test_invalid_source_is_rejected
+    lines = run_cli(['--usd', '1', '--source', 'foo'])
+
+    assert_equal 1, lines.size
+    assert_match(/\A❌ invalid argument: --source foo\z/, lines.first)
+  end
+
+  def test_compare_trm_is_rejected
+    lines = run_cli(['--compare', 'trm'])
+
+    assert_equal 1, lines.size
+    assert_match(/\A❌ invalid argument: --compare trm\z/, lines.first)
+  end
+
+  def test_custom_registered_source_works_end_to_end
+    custom = Class.new(DolarHoy::RateScraper) do
+      def self.label = 'Custom'
+
+      def fetch = 4000.0
+    end
+    out = StringIO.new
+    registry = DolarHoy::SourceRegistry.default(http: build_http).register(:custom, custom)
+    DolarHoy::CLI.new(registry: registry, out: out).run(['--usd', '1', '--source', 'custom'])
+
+    assert_equal '1 USD ≈ 4.000 COP', out.string.chomp
+  end
+end
