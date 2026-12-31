@@ -72,6 +72,19 @@ class TradingEconomicsScraperTest < DolarHoyTestCase
     assert_in_delta 3489.55, scraper.fetch, 0.001
   end
 
+  def test_parses_usdcop_row_when_crosses_table_has_multiple_rows
+    body = <<~HTML
+      <html><body><div class="table-responsive"><table>
+        <thead><tr><th>Crosses</th><th>Price</th></tr></thead>
+        <tr data-symbol="USDCOP:CUR"><td>USDCOP</td><td id="p">3,481.4000</td></tr>
+        <tr data-symbol="EURCOP:CUR"><td>EURCOP</td><td id="p">3,683.3464</td></tr>
+      </table></div></body></html>
+    HTML
+    scraper = DolarHoy::TradingEconomicsScraper.new(http: build_http(te_body: body))
+
+    assert_in_delta 3481.4, scraper.fetch, 0.001
+  end
+
   def test_falls_back_to_meta_description
     scraper = DolarHoy::TradingEconomicsScraper.new(http: build_http(te_body: TE_META_ONLY_HTML))
 

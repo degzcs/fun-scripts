@@ -19,7 +19,9 @@ module DolarHoy
     private
 
     def actual_cell(doc)
-      doc.at_css('.table-responsive table tr:nth-child(2) td:nth-child(2)')&.text
+      doc.at_css('tr[data-symbol="USDCOP:CUR"] td#p')&.text ||
+        doc.at_css('tr[data-symbol="USDCOP:CUR"] td:nth-child(2)')&.text ||
+        doc.at_css('.table-responsive table tr:nth-child(2) td:nth-child(2)')&.text
     end
   end
 end
