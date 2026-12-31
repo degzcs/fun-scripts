@@ -176,6 +176,40 @@ class UpdateTest < Minitest::Test
     assert_equal :day, day_state.growth_group
   end
 
+  def test_key_f_cycles_chart_range_and_keeps_zoom
+    state = initial
+    state.selected_index = 1
+    state.zoom_level = 2
+
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: 'f'))
+    assert_equal :five_days, state.range
+    assert_nil state.selected_index
+    assert_equal 2, state.zoom_level
+
+    %i[month year five_years all day].each do |expected|
+      state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: 'f'))
+      assert_equal expected, state.range
+    end
+  end
+
+  def test_move_selection_stays_within_range
+    state = initial
+    state.history[:te] = [1.0, 2.0, 3.0]
+    state.history_times[:te] = [
+      Time.local(2026, 12, 29, 10, 0),
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+    state.selected_index = 2
+
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :left))
+    assert_equal 1, state.selected_index
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :left))
+    assert_equal 1, state.selected_index
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :right))
+    assert_equal 2, state.selected_index
+  end
+
   def test_db_stats_message_updates_state
     stats = { size_bytes: 1024, rows: 3, avg_row_bytes: 341, group: :month, periods: [] }
     state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::DbStats.new(stats: stats))
@@ -192,6 +226,7 @@ class UpdateTest < Minitest::Test
     assert_equal :day, state.growth_group
     assert_nil state.selected_index
     assert_equal 0, state.zoom_level
+    assert_equal :day, state.range
   end
 
   def test_arrow_keys_select_point_and_zoom
@@ -373,6 +408,54 @@ class ViewTest < Minitest::Test
     assert_includes output, 'max 3.489,55'
   end
 
+  def test_renders_range_pills_and_defaults_to_current_day
+    state = state_with_data
+    state.history[:te] = [3400.0, 3480.0, 3489.55]
+    state.history_times[:te] = [
+      Time.local(2026, 12, 29, 10, 0),
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+
+    output = rendered(state, width: 120, height: 32)
+    stripped = output.gsub(ANSI, '')
+    assert_includes stripped, 'range'
+    assert_includes stripped, '1D'
+    assert_includes stripped, '5D'
+    assert_includes stripped, '1M'
+    assert_includes stripped, '1Y'
+    assert_includes stripped, '5Y'
+    assert_includes stripped, 'Max'
+    assert_includes output, "\e[48;5;24m\e[38;5;231m\e[1m 1D \e[0m"
+    assert_includes stripped, '2 samples'
+    assert_includes stripped, 'min 3.480'
+    assert_includes stripped, 'max 3.489,55'
+    refute_includes stripped, 'min 3.400'
+
+    state.range = :all
+    all_output = rendered(state, width: 120, height: 32)
+    assert_includes all_output, '3 samples'
+    assert_includes all_output, 'min 3.400'
+    assert_includes all_output, '29/12 10:00'
+  end
+
+  def test_range_filter_combines_with_zoom
+    state = state_with_data
+    state.history[:te] = [3400.0, 3485.0, 3489.55]
+    state.history_times[:te] = [
+      Time.local(2026, 12, 29, 10, 0),
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+    state.range = :day
+    state.zoom_level = 1
+    output = rendered(state, width: 120, height: 32)
+
+    assert_includes output, '2 samples'
+    assert_includes output, 'zoom ×2'
+    assert_includes output, 'min 3.485'
+  end
+
   def test_renders_chart_y_axis_ticks_and_time_span
     output = rendered
 
@@ -385,6 +468,7 @@ class ViewTest < Minitest::Test
 
   def test_renders_date_time_axis_for_multi_day_span
     state = state_with_data
+    state.range = :all
     state.history_times[:te] = [
       Time.local(2026, 12, 29, 10, 0),
       Time.local(2026, 12, 30, 11, 0)
@@ -469,13 +553,13 @@ class ViewTest < Minitest::Test
   def test_renders_spanish_when_selected
     state = state_with_data
     state.language = :es
-    output = rendered(state)
+    output = rendered(state, width: 120, height: 32)
 
     assert_includes output, 'Historial · TradingEconomics'
     assert_includes output, '2 muestras'
     assert_includes output, 'mín 3.480'
     assert_includes output, 'Diferencia TRM vs TE'
-    assert_includes output, 'cada 5s · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes'
+    assert_includes output, 'cada 5s · ←→ punto · ↑↓ zoom · f rango · q salir · r refrescar · s fuente · g día/mes'
 
     empty = DolarHoy::TUI::State.initial(interval: 5.0, language: :es)
     empty_output = rendered(empty)

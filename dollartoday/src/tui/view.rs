@@ -3,6 +3,7 @@ use crate::i18n::{t, Language};
 use crate::rate_repository::{DbStats, GrowthGroup};
 use crate::tui::chart::{braille, sparkline};
 use crate::tui::state::State;
+use crate::tui::time_range;
 use chrono::{DateTime, Local, Utc};
 
 const RESET: &str = "\x1b[0m";
@@ -85,7 +86,7 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
         .map(|stats| db_section(stats, width, state.language))
         .unwrap_or_default();
     let chart_height = height
-        .saturating_sub(lines.len() + db_lines.len() + 5)
+        .saturating_sub(lines.len() + db_lines.len() + 6)
         .max(2);
 
     let selected = state.selected.clone();
@@ -115,7 +116,7 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
         width,
         plot_height,
     );
-    let mut chart_block = vec![title];
+    let mut chart_block = vec![range_bar(state), title];
     if let Some(line) = selection_text {
         chart_block.push(line);
     }
@@ -316,6 +317,23 @@ struct SelectionInfo {
     window_index: usize,
 }
 
+fn range_bar(state: &State) -> String {
+    let pills = time_range::VALUES
+        .iter()
+        .map(|range| {
+            let label = format!(" {} ", range.label());
+            if *range == state.range {
+                format!("{HEADER_BG}{BOLD}{label}{RESET}")
+            } else {
+                format!("{DIM}{label}{RESET}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let label = t(state.language, "range_label", &[]);
+    format!(" {DIM}{label}{RESET}  {pills}")
+}
+
 fn chart_window(
     state: &State,
     values: &[f64],
@@ -324,7 +342,23 @@ fn chart_window(
     if values.is_empty() {
         return (Vec::new(), Vec::new(), None);
     }
-    let length = values.len();
+    let full_length = values.len();
+    let aligned_times = times.len() == full_length;
+    let range_start = if aligned_times {
+        time_range::start_index(state.range, times)
+    } else {
+        0
+    };
+    let range_values = &values[range_start..];
+    let range_times = if aligned_times {
+        &times[range_start..]
+    } else {
+        &[]
+    };
+    let length = range_values.len();
+    if length == 0 {
+        return (Vec::new(), Vec::new(), None);
+    }
     let window = if state.zoom_level == 0 {
         length
     } else {
@@ -333,26 +367,38 @@ fn chart_window(
             .max(2)
             .min(length)
     };
-    let center = state.selected_index.unwrap_or(length - 1).min(length - 1);
+    let center = state
+        .selected_index
+        .filter(|index| *index >= range_start && *index < full_length)
+        .map(|index| index - range_start)
+        .unwrap_or(length - 1);
     let start = if window >= length {
         0
     } else {
         center.saturating_sub(window / 2).min(length - window)
     };
     let finish = start + window;
-    let slice_times = if times.len() == length {
-        times[start..finish].to_vec()
+    let slice_times = if aligned_times {
+        range_times[start..finish].to_vec()
     } else {
         Vec::new()
     };
     let selection = SelectionInfo {
         index: center + 1,
         total: length,
-        value: values[center],
-        time: times.get(center).copied(),
+        value: range_values[center],
+        time: if aligned_times {
+            range_times.get(center).copied()
+        } else {
+            None
+        },
         window_index: center - start,
     };
-    (values[start..finish].to_vec(), slice_times, Some(selection))
+    (
+        range_values[start..finish].to_vec(),
+        slice_times,
+        Some(selection),
+    )
 }
 
 fn chart_title(state: &State, source: &str, values: &[f64], width: usize) -> String {

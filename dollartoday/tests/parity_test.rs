@@ -16,6 +16,7 @@ use dollartoday::source_registry::{RateSource, SourceRegistry};
 use dollartoday::tui::chart::{braille, sparkline};
 use dollartoday::tui::messages::Message;
 use dollartoday::tui::state::State;
+use dollartoday::tui::time_range::TimeRange;
 use dollartoday::tui::update::update;
 use dollartoday::tui::view::render;
 use std::sync::Arc;
@@ -274,6 +275,93 @@ fn update_handles_keys_sources_growth_and_quit() {
         update(three, Message::Key('3')).selected,
         "google".to_string()
     );
+}
+
+#[test]
+fn update_cycles_chart_range_and_bounds_selection() {
+    let mut state = sample_state();
+    assert_eq!(state.range, TimeRange::Day);
+    state.selected_index = Some(1);
+    state.zoom_level = 2;
+
+    let state = update(state, Message::Key('f'));
+    assert_eq!(state.range, TimeRange::FiveDays);
+    assert_eq!(state.selected_index, None);
+    assert_eq!(state.zoom_level, 2);
+
+    let mut state = state;
+    for expected in [
+        TimeRange::Month,
+        TimeRange::Year,
+        TimeRange::FiveYears,
+        TimeRange::All,
+        TimeRange::Day,
+    ] {
+        state = update(state, Message::Key('f'));
+        assert_eq!(state.range, expected);
+    }
+
+    state
+        .history
+        .insert("te".to_string(), vec![1.0, 2.0, 3.0]);
+    state.history_times.insert(
+        "te".to_string(),
+        vec![
+            Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 30, 11, 0, 0).unwrap(),
+        ],
+    );
+    state.selected_index = Some(2);
+    let state = update(state, Message::MoveSelection(-1));
+    assert_eq!(state.selected_index, Some(1));
+    let state = update(state, Message::MoveSelection(-1));
+    assert_eq!(state.selected_index, Some(1));
+    let state = update(state, Message::MoveSelection(1));
+    assert_eq!(state.selected_index, Some(2));
+}
+
+#[test]
+fn view_range_pills_filter_to_current_day_and_combine_with_zoom() {
+    let mut state = sample_state();
+    state
+        .history
+        .insert("te".to_string(), vec![3400.0, 3485.0, 3489.55]);
+    state.history_times.insert(
+        "te".to_string(),
+        vec![
+            Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap(),
+            Utc.with_ymd_and_hms(2026, 12, 30, 11, 0, 0).unwrap(),
+        ],
+    );
+
+    let output = render(&state, 120, 32);
+    let stripped = strip_ansi(&output);
+    assert!(stripped.contains("f range"));
+    assert!(stripped.contains("1D"));
+    assert!(stripped.contains("5D"));
+    assert!(stripped.contains("1M"));
+    assert!(stripped.contains("1Y"));
+    assert!(stripped.contains("5Y"));
+    assert!(stripped.contains("Max"));
+    assert!(output.contains("\x1b[44m\x1b[1m 1D "));
+    assert!(stripped.contains("2 samples"));
+    assert!(stripped.contains("min 3.485"));
+    assert!(stripped.contains("max 3.489,55"));
+    assert!(!stripped.contains("min 3.400"));
+
+    state.zoom_level = 1;
+    let zoomed = strip_ansi(&render(&state, 120, 32));
+    assert!(zoomed.contains("2 samples"));
+    assert!(zoomed.contains("zoom ×2"));
+
+    state.zoom_level = 0;
+    state.range = TimeRange::All;
+    let all_output = strip_ansi(&render(&state, 120, 32));
+    assert!(all_output.contains("3 samples"));
+    assert!(all_output.contains("min 3.400"));
+    assert!(all_output.contains("29/12"));
 }
 
 #[test]

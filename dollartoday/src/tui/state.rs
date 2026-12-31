@@ -1,6 +1,7 @@
 use crate::i18n::Language;
 use crate::rate_provider::RateResult;
 use crate::rate_repository::{DbStats, GrowthGroup};
+use crate::tui::time_range::TimeRange;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
@@ -21,6 +22,7 @@ pub struct State {
     pub language: Language,
     pub selected_index: Option<usize>,
     pub zoom_level: usize,
+    pub range: TimeRange,
 }
 
 impl State {
@@ -55,6 +57,7 @@ impl State {
             language,
             selected_index: None,
             zoom_level: 0,
+            range: TimeRange::Day,
         }
     }
 }

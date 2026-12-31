@@ -1,3 +1,4 @@
+require_relative 'tui/time_range'
 require_relative 'tui/messages'
 require_relative 'tui/state'
 require_relative 'tui/update'

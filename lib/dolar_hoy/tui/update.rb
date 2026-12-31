@@ -33,6 +33,11 @@ module DolarHoy
           move_selection(state, message.delta)
         when Messages::Zoom
           zoom(state, message.delta)
+        when Messages::SelectRange
+          state.dup.tap do |next_state|
+            next_state.range = TimeRange.normalize(message.range)
+            next_state.selected_index = nil
+          end
         when Messages::DbStats
           state.dup.tap do |next_state|
             next_state.db_stats = message.stats
@@ -81,6 +86,8 @@ module DolarHoy
         when 'g', 'G'
           next_group = state.growth_group == :month ? :day : :month
           update(state, Messages::SelectGrowthGroup.new(group: next_group))
+        when 'f', 'F'
+          update(state, Messages::SelectRange.new(range: TimeRange.next(state.range)))
         when 'r', 'R'
           state.dup.tap { |next_state| next_state.status = 'refresh requested' }
         when :left, 'h', 'H'
@@ -100,9 +107,18 @@ module DolarHoy
         values = state.history[state.selected] || []
         return state if values.empty?
 
-        current = state.selected_index || (values.size - 1)
-        next_index = [[current + delta, 0].max, values.size - 1].min
+        lower = visible_start(state, values.size)
+        current = (state.selected_index || (values.size - 1)).clamp(lower, values.size - 1)
+        next_index = (current + delta).clamp(lower, values.size - 1)
         state.dup.tap { |next_state| next_state.selected_index = next_index }
+      end
+
+
+      def visible_start(state, length)
+        times = (state.history_times || {})[state.selected] || []
+        return 0 unless times.size == length
+
+        TimeRange.start_index(state.range, times).clamp(0, length - 1)
       end
 
       def zoom(state, delta)

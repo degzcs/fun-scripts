@@ -21,7 +21,7 @@ module DolarHoy
         footer_lines = footer(state)
         header_lines = [header(state), '']
         card_lines = cards(state) + ['']
-        fixed_size = header_lines.size + card_lines.size + 1 + 1 + footer_lines.size
+        fixed_size = header_lines.size + card_lines.size + 1 + 2 + footer_lines.size
         chart_height = [@height - fixed_size, 2].max
         chart_lines = chart_section(state, chart_height)
         lines = header_lines + card_lines + chart_lines + footer_lines
@@ -123,7 +123,10 @@ module DolarHoy
         label = state_label(selected)
         title = chart_title(label, values, state.filter, language(state))
         heading = translate(state, :history_chart, label: label)
-        lines = [" #{color(CYAN, "#{BOLD}#{heading}#{RESET}")}#{color(DIM, title)}"]
+        lines = [
+          " #{range_bar(state)}",
+          " #{color(CYAN, "#{BOLD}#{heading}#{RESET}")}#{color(DIM, title)}"
+        ]
         summary = selection_summary(state, point, language(state))
         lines << " #{color(YELLOW, summary)}" unless summary.empty?
         plot_height = summary.empty? ? chart_height : [chart_height - 1, 2].max
@@ -161,18 +164,36 @@ module DolarHoy
         (position * (chart_width - 1) / (count - 1).to_f).round
       end
 
+      def range_bar(state)
+        active = TimeRange.normalize(state.range)
+        pills = TimeRange::VALUES.map do |value|
+          label = " #{TimeRange.label(value)} "
+          value == active ? "#{HEADER_BG}#{BOLD}#{label}#{RESET}" : color(DIM, label)
+        end.join(' ')
+        "#{color(DIM, translate(state, :range_label))}  #{pills}"
+      end
+
       def chart_window(state, values, times)
         return [values, times, nil] if values.empty?
 
-        length = values.size
+        full_length = values.size
+        aligned_times = times.size == full_length
+        range = state.respond_to?(:range) ? TimeRange.normalize(state.range) : :all
+        range_start = aligned_times ? TimeRange.start_index(range, times) : 0
+        range_values = values[range_start..] || []
+        range_times = aligned_times ? (times[range_start..] || []) : []
+        length = range_values.size
+        return [range_values, range_times, nil] if length.zero?
+
         zoom = [state.respond_to?(:zoom_level) ? state.zoom_level.to_i : 0, 0].max
         window = if zoom.zero?
                    length
                  else
                    [[(length.to_f / (2**zoom)).ceil, 2].max, length].min
                  end
-        center = if state.respond_to?(:selected_index) && state.selected_index
-                   state.selected_index.clamp(0, length - 1)
+        selected = state.respond_to?(:selected_index) ? state.selected_index : nil
+        center = if selected && selected >= range_start && selected < full_length
+                   selected - range_start
                  else
                    length - 1
                  end
@@ -182,15 +203,15 @@ module DolarHoy
                   [[center - (window / 2), 0].max, length - window].min
                 end
         finish = start + window
-        slice_times = times.size == length ? times[start...finish] : []
+        slice_times = aligned_times ? range_times[start...finish] : []
         point = {
           index: center + 1,
           window_index: center - start,
           total: length,
-          value: values[center],
-          time: times.size == length ? times[center] : nil
+          value: range_values[center],
+          time: aligned_times ? range_times[center] : nil
         }
-        [values[start...finish], slice_times, point]
+        [range_values[start...finish], slice_times, point]
       end
 
       def selection_summary(state, point, language)

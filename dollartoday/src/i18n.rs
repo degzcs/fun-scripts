@@ -8,10 +8,10 @@ pub enum Language {
 pub fn template(language: Language, key: &str) -> &'static str {
     match (language, key) {
         (Language::En, "header_controls") => {
-            "every %{interval} · ←→ point · ↑↓ zoom · q quit · r refresh · s source · g day/month"
+            "every %{interval} · ←→ point · ↑↓ zoom · f range · q quit · r refresh · s source · g day/month"
         }
         (Language::Es, "header_controls") => {
-            "cada %{interval} · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes"
+            "cada %{interval} · ←→ punto · ↑↓ zoom · f rango · q salir · r refrescar · s fuente · g día/mes"
         }
         (Language::En, "waiting_data") => "waiting for data...",
         (Language::Es, "waiting_data") => "esperando datos...",
@@ -20,6 +20,8 @@ pub fn template(language: Language, key: &str) -> &'static str {
         (Language::En, "updating") => "updating...",
         (Language::Es, "updating") => "actualizando...",
         (Language::En, "history_chart") => "History · %{label}",
+        (Language::En, "range_label") => "f range",
+        (Language::Es, "range_label") => "f rango",
         (Language::Es, "history_chart") => "Historial · %{label}",
         (Language::En, "collecting") => "(collecting data...)",
         (Language::Es, "collecting") => "(recolectando datos...)",

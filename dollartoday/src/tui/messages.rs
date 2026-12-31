@@ -1,5 +1,6 @@
 use crate::rate_provider::RateResult;
 use crate::rate_repository::{DbStats, GrowthGroup};
+use crate::tui::time_range::TimeRange;
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -11,6 +12,7 @@ pub enum Message {
     SelectGrowthGroup(GrowthGroup),
     MoveSelection(i32),
     Zoom(i32),
+    SelectRange(TimeRange),
     DbStats(DbStats),
     Quit,
 }

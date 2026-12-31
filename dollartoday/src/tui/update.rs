@@ -2,6 +2,7 @@ use crate::rate_provider::RateResult;
 use crate::rate_repository::GrowthGroup;
 use crate::tui::messages::Message;
 use crate::tui::state::State;
+use crate::tui::time_range;
 use std::collections::HashMap;
 
 pub const HISTORY_LIMIT: usize = 20_000;
@@ -36,6 +37,12 @@ pub fn update(state: State, message: Message) -> State {
         }
         Message::MoveSelection(delta) => move_selection(state, delta),
         Message::Zoom(delta) => zoom(state, delta),
+        Message::SelectRange(range) => {
+            let mut next = state;
+            next.range = range;
+            next.selected_index = None;
+            next
+        }
         Message::DbStats(stats) => {
             let mut next = state;
             next.growth_group = stats.group.clone();
@@ -118,6 +125,10 @@ fn handle_key(state: State, key: char) -> State {
             };
             update(state, Message::SelectGrowthGroup(next_group))
         }
+        'f' | 'F' => {
+            let next = state.range.next();
+            update(state, Message::SelectRange(next))
+        }
         'r' | 'R' => {
             let mut next = state;
             next.status = "refresh requested".to_string();
@@ -140,11 +151,26 @@ fn move_selection(state: State, delta: i32) -> State {
     if length == 0 {
         return state;
     }
-    let current = state.selected_index.unwrap_or(length - 1) as i32;
-    let next_index = (current + delta).clamp(0, length as i32 - 1) as usize;
+    let lower = visible_start(&state, length);
+    let current = state
+        .selected_index
+        .unwrap_or(length - 1)
+        .clamp(lower, length - 1) as i32;
+    let next_index = (current + delta).clamp(lower as i32, length as i32 - 1) as usize;
     let mut next = state;
     next.selected_index = Some(next_index);
     next
+}
+
+fn visible_start(state: &State, length: usize) -> usize {
+    let aligned = state
+        .history_times
+        .get(&state.selected)
+        .filter(|times| times.len() == length);
+    match aligned {
+        Some(times) => time_range::start_index(state.range, times).min(length - 1),
+        None => 0,
+    }
 }
 
 fn zoom(state: State, delta: i32) -> State {

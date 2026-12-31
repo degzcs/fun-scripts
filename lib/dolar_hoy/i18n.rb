@@ -2,11 +2,12 @@ module DolarHoy
   module I18n
     STRINGS = {
       en: {
-        header_controls: 'every %{interval} · ←→ point · ↑↓ zoom · q quit · r refresh · s source · g day/month',
+        header_controls: 'every %{interval} · ←→ point · ↑↓ zoom · f range · q quit · r refresh · s source · g day/month',
         waiting_data: 'waiting for data...',
         updated_at: 'updated %{time}',
         updating: 'updating...',
         history_chart: 'History · %{label}',
+        range_label: 'f range',
         collecting: '(collecting data...)',
         chart_empty: ' · %{label} · 0 samples',
         chart_single: ' · 1 sample',
@@ -52,11 +53,12 @@ module DolarHoy
         err_info_async_conflict: '❌ --info cannot be combined with async start/stop'
       },
       es: {
-        header_controls: 'cada %{interval} · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes',
+        header_controls: 'cada %{interval} · ←→ punto · ↑↓ zoom · f rango · q salir · r refrescar · s fuente · g día/mes',
         waiting_data: 'esperando datos...',
         updated_at: 'actualizado %{time}',
         updating: 'actualizando...',
         history_chart: 'Historial · %{label}',
+        range_label: 'f rango',
         collecting: '(recolectando datos...)',
         chart_empty: ' · %{label} · 0 muestras',
         chart_single: ' · 1 muestra',
