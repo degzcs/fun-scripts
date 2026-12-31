@@ -268,6 +268,38 @@ fn view_fits_terminal_dimensions_and_shows_chart() {
 }
 
 #[test]
+fn view_highlights_selected_point_and_shows_time_on_x_axis() {
+    let mut state = sample_state();
+    let base = Utc.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap();
+    state.history.insert(
+        "te".to_string(),
+        (0..6).map(|i| 3480.0 + i as f64).collect(),
+    );
+    state.history_times.insert(
+        "te".to_string(),
+        (0..6).map(|i| base + Duration::minutes(i * 10)).collect(),
+    );
+    state.selected_index = Some(2);
+    state.zoom_level = 0;
+    let output = render(&state, 100, 30);
+    assert!(output.contains("\x1b[33m█"));
+    let stripped = strip_ansi(&output);
+    let axis = stripped
+        .lines()
+        .find(|line| line.contains("└─") && line.chars().any(|ch| ch.is_ascii_digit()))
+        .expect("x-axis line");
+    let local_time = |minutes: i64| {
+        (base + Duration::minutes(minutes))
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string()
+    };
+    assert!(axis.contains(&local_time(0)));
+    assert!(axis.contains(&local_time(20)));
+    assert!(axis.contains(&local_time(50)));
+}
+
+#[test]
 fn i18n_english_default_and_spanish_override() {
     assert_eq!(t(Language::En, "waiting_data", &[]), "waiting for data...");
     assert_eq!(t(Language::Es, "waiting_data", &[]), "esperando datos...");

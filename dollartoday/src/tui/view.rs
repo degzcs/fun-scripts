@@ -76,7 +76,15 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
     } else {
         chart_height
     };
-    let chart_lines = chart_lines(state, &selected, &values, &times, width, plot_height);
+    let chart_lines = chart_lines(
+        state,
+        &selected,
+        &values,
+        &times,
+        selection.as_ref(),
+        width,
+        plot_height,
+    );
     let mut chart_block = vec![title];
     if let Some(line) = selection_text {
         chart_block.push(line);
@@ -254,6 +262,7 @@ struct SelectionInfo {
     total: usize,
     value: f64,
     time: Option<DateTime<Utc>>,
+    window_index: usize,
 }
 
 fn chart_window(
@@ -290,6 +299,7 @@ fn chart_window(
         total: length,
         value: values[center],
         time: times.get(center).copied(),
+        window_index: center - start,
     };
     (values[start..finish].to_vec(), slice_times, Some(selection))
 }
@@ -368,11 +378,13 @@ fn chart_lines(
     source: &str,
     values: &[f64],
     times: &[DateTime<Utc>],
+    selection: Option<&SelectionInfo>,
     width: usize,
     height: usize,
 ) -> Vec<String> {
     let label_width = 8usize;
     let chart_width = width.saturating_sub(label_width + 4).max(4);
+    let selected_col = selected_column(state, selection, values.len(), chart_width);
     let selected_snapshot = state.snapshots.get(source);
     let fresh = selected_snapshot
         .map(|snapshot| {
@@ -410,6 +422,7 @@ fn chart_lines(
             .position(|value| *value == index)
             .map(|slot| pad(&axis_rows[slot], label_width))
             .unwrap_or_else(|| " ".repeat(label_width));
+        let row = highlight_selected(row, selected_col);
         out.push(format!(
             "{GREEN}{label}{RESET} {DIM}│{RESET} {CYAN}{row}{RESET}"
         ));
@@ -419,13 +432,90 @@ fn chart_lines(
     } else {
         " ".repeat(chart_width)
     };
+    let elapsed = if times.len() >= 2 {
+        (times[times.len() - 1] - times[0]).num_seconds().abs()
+    } else {
+        0
+    };
+    let axis = overlay_selected_time(span, chart_width, elapsed, selected_col, selection);
     let _ = points;
-    let base_x = format!("{GREEN}{}{RESET}", pad(&span, chart_width));
+    let base_x = format!("{GREEN}{}{RESET}", axis);
     out.push(format!(
         "{} {DIM}└─{RESET}{base_x}",
         " ".repeat(label_width)
     ));
     out
+}
+
+fn selected_column(
+    state: &State,
+    selection: Option<&SelectionInfo>,
+    count: usize,
+    chart_width: usize,
+) -> Option<usize> {
+    if state.selected_index.is_none() || count < 2 {
+        return None;
+    }
+    let position = selection?.window_index;
+    Some(((position * (chart_width - 1)) as f64 / (count - 1) as f64).round() as usize)
+}
+
+fn highlight_selected(row: &str, selected_col: Option<usize>) -> String {
+    let Some(col) = selected_col else {
+        return row.to_string();
+    };
+    let chars: Vec<char> = row.chars().collect();
+    if col >= chars.len() {
+        return row.to_string();
+    }
+    let mut out = String::new();
+    for (index, ch) in chars.iter().enumerate() {
+        if index == col {
+            out.push_str(YELLOW);
+            out.push('█');
+            out.push_str(RESET);
+            out.push_str(CYAN);
+        } else {
+            out.push(*ch);
+        }
+    }
+    out
+}
+
+fn overlay_selected_time(
+    span: String,
+    chart_width: usize,
+    elapsed: i64,
+    selected_col: Option<usize>,
+    selection: Option<&SelectionInfo>,
+) -> String {
+    let mut chars: Vec<char> = pad(&span, chart_width).chars().collect();
+    let (Some(col), Some(time)) = (selected_col, selection.and_then(|info| info.time)) else {
+        return chars.into_iter().collect();
+    };
+    let label = format_axis_time(time, elapsed);
+    let label_chars: Vec<char> = label.chars().collect();
+    if label_chars.len() > chart_width {
+        return chars.into_iter().collect();
+    }
+    let max_start = chart_width - label_chars.len();
+    let start =
+        (col as isize - (label_chars.len() / 2) as isize).clamp(0, max_start as isize) as usize;
+    for (index, ch) in label_chars.into_iter().enumerate() {
+        chars[start + index] = ch;
+    }
+    chars.into_iter().collect()
+}
+
+fn format_axis_time(time: DateTime<Utc>, elapsed: i64) -> String {
+    let local = time.with_timezone(&Local);
+    if elapsed >= 86_400 {
+        local.format("%d/%m %H:%M").to_string()
+    } else if elapsed < 60 {
+        local.format("%H:%M:%S").to_string()
+    } else {
+        local.format("%H:%M").to_string()
+    }
 }
 
 fn lttb_span(times: &[DateTime<Utc>]) -> String {
