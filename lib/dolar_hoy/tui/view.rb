@@ -10,6 +10,7 @@ module DolarHoy
       YELLOW = "\e[33m".freeze
       GRAY = "\e[90m".freeze
       HEADER_BG = "\e[48;5;24m\e[38;5;231m".freeze
+      ALERT_BG = "\e[48;5;52m\e[38;5;231m".freeze
       ANSI_REGEX = /\e\[[0-9;]*[a-zA-Z]/.freeze
 
       def initialize(width: 100, height: 30)
@@ -38,7 +39,8 @@ module DolarHoy
         right = " #{controls} "
         gap = [@width - visible_length(left) - visible_length(right), 1].max
         content = "#{left}#{' ' * gap}#{right}"
-        "#{HEADER_BG}#{BOLD}#{truncate(content, @width)}#{RESET}"
+        background = state.respond_to?(:alert_notice) && state.alert_notice ? ALERT_BG : HEADER_BG
+        "#{background}#{BOLD}#{truncate(content, @width)}#{RESET}"
       end
 
       def format_interval(interval)
@@ -389,10 +391,38 @@ module DolarHoy
       end
 
       def status_line(state)
+        return alert_prompt_line(state) if state.respond_to?(:alert_input) && !state.alert_input.nil?
+
+        if state.respond_to?(:alert_notice) && state.alert_notice
+          notice = state.alert_notice
+          return color(RED, "#{BOLD}#{alert_notice_text(state, notice)}#{RESET}")
+        end
+
         dot_color = state.fetching ? YELLOW : (state.status == 'ok' ? GREEN : RED)
         selected = state_label(state.selected)
         status = display_status(state)
-        "#{color(dot_color, '●')} #{status} · #{translate(state, :source, source: selected)}"
+        line = "#{color(dot_color, '●')} #{status} · #{translate(state, :source, source: selected)}"
+        if state.respond_to?(:alert_threshold) && state.alert_threshold
+          threshold = translate(state, :alert_threshold, threshold: Formatter.format_cop(state.alert_threshold))
+          line = "#{line} · #{color(YELLOW, threshold)}"
+        end
+        line
+      end
+
+      def alert_prompt_line(state)
+        line = color(YELLOW, "#{translate(state, :alert_prompt)}#{state.alert_input}_")
+        line = "#{line} · #{color(RED, translate(state, :alert_invalid))}" if state.alert_invalid
+        line
+      end
+
+      def alert_notice_text(state, notice)
+        source = notice.respond_to?(:source) ? notice.source : notice[:source]
+        rate = notice.respond_to?(:rate) ? notice.rate : notice[:rate]
+        threshold = notice.respond_to?(:threshold) ? notice.threshold : notice[:threshold]
+        translate(state, :alert_fired,
+                  source: state_label(source),
+                  rate: Formatter.format_cop(rate),
+                  threshold: Formatter.format_cop(threshold))
       end
 
       def display_status(state)

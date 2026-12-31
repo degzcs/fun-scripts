@@ -13,9 +13,10 @@ use dollartoday::scrapers::google_finance_scraper::GoogleFinanceScraper;
 use dollartoday::scrapers::trading_economics_scraper::TradingEconomicsScraper;
 use dollartoday::scrapers::trm_scraper::TrmScraper;
 use dollartoday::source_registry::{RateSource, SourceRegistry};
+use dollartoday::tui::alert_store::{AlertConfig, AlertStore};
 use dollartoday::tui::chart::{braille, sparkline};
 use dollartoday::tui::messages::Message;
-use dollartoday::tui::state::State;
+use dollartoday::tui::state::{AlertNotice, State};
 use dollartoday::tui::time_range::TimeRange;
 use dollartoday::tui::update::update;
 use dollartoday::tui::view::render;
@@ -301,9 +302,7 @@ fn update_cycles_chart_range_and_bounds_selection() {
         assert_eq!(state.range, expected);
     }
 
-    state
-        .history
-        .insert("te".to_string(), vec![1.0, 2.0, 3.0]);
+    state.history.insert("te".to_string(), vec![1.0, 2.0, 3.0]);
     state.history_times.insert(
         "te".to_string(),
         vec![
@@ -561,6 +560,213 @@ fn cli_options_and_validation() {
         "--no-store".to_string(),
     ])
     .unwrap();
+}
+
+fn rate_result(source: &str, rate: f64) -> RateResult {
+    RateResult {
+        source: source.to_string(),
+        rate: Some(rate),
+        fetched_at: Utc::now(),
+        error: None,
+    }
+}
+
+#[test]
+fn update_alert_prompt_validates_saves_and_cancels() {
+    let state = State::initial(
+        60.0,
+        "te".to_string(),
+        vec!["te".to_string(), "trm".to_string()],
+        None,
+        Language::En,
+    );
+    assert_eq!(state.alert_threshold, None);
+    assert!(state.alert_armed);
+    assert_eq!(state.alert_input, None);
+
+    let mut state = update(state, Message::Key('a'));
+    assert_eq!(state.alert_input.as_deref(), Some(""));
+    for ch in "3500".chars() {
+        state = update(state, Message::Key(ch));
+    }
+    state = update(state, Message::Key('s'));
+    assert_eq!(state.alert_input.as_deref(), Some("3500"));
+    assert_eq!(state.selected, "te");
+    state = update(state, Message::Key('\r'));
+    assert_eq!(state.alert_input, None);
+    assert_eq!(state.alert_threshold, Some(3500.0));
+    assert!(state.alert_armed);
+
+    let mut state = update(state, Message::Key('a'));
+    for ch in "12..".chars() {
+        state = update(state, Message::Key(ch));
+    }
+    state = update(state, Message::Key('\r'));
+    assert_eq!(state.alert_input.as_deref(), Some("12.."));
+    assert!(state.alert_invalid);
+    state = update(state, Message::Key('\u{7f}'));
+    state = update(state, Message::Key('\u{7f}'));
+    assert_eq!(state.alert_input.as_deref(), Some("12"));
+    assert!(!state.alert_invalid);
+    state = update(state, Message::Key('\r'));
+    assert_eq!(state.alert_threshold, Some(12.0));
+
+    let mut state = update(state, Message::Key('a'));
+    state = update(state, Message::Key('9'));
+    state = update(state, Message::Key('\u{1b}'));
+    assert_eq!(state.alert_input, None);
+    assert_eq!(state.alert_threshold, Some(12.0));
+
+    let mut state = update(state, Message::Key('a'));
+    state = update(state, Message::Key('3'));
+    state = update(state, Message::Key(','));
+    state = update(state, Message::Key('5'));
+    state = update(state, Message::Key('\r'));
+    assert_eq!(state.alert_threshold, Some(3.5));
+
+    let mut state = update(state, Message::Key('a'));
+    state = update(state, Message::Key('\r'));
+    assert_eq!(state.alert_threshold, None);
+    assert!(state.alert_armed);
+}
+
+#[test]
+fn update_alert_fires_on_crossing_and_rearms() {
+    let mut state = State::initial(
+        60.0,
+        "te".to_string(),
+        vec!["te".to_string(), "trm".to_string()],
+        None,
+        Language::En,
+    );
+    state.alert_threshold = Some(3500.0);
+
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3400.0), rate_result("trm", 3400.0)]),
+    );
+    assert!(state.alert_armed);
+    assert_eq!(state.alert_notice, None);
+
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3500.0), rate_result("trm", 4000.0)]),
+    );
+    assert!(!state.alert_armed);
+    let notice = state.alert_notice.clone().unwrap();
+    assert_eq!(notice.source, "te");
+    assert_eq!(notice.rate, 3500.0);
+    assert_eq!(notice.threshold, 3500.0);
+
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3600.0), rate_result("trm", 3600.0)]),
+    );
+    assert!(!state.alert_armed);
+    assert_eq!(state.alert_notice, None);
+
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3400.0), rate_result("trm", 3400.0)]),
+    );
+    assert!(state.alert_armed);
+
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3550.0), rate_result("trm", 3550.0)]),
+    );
+    assert!(!state.alert_armed);
+    assert_eq!(state.alert_notice.as_ref().unwrap().rate, 3550.0);
+}
+
+#[test]
+fn update_alert_uses_selected_source_only() {
+    let mut state = State::initial(
+        60.0,
+        "te".to_string(),
+        vec!["te".to_string(), "trm".to_string()],
+        None,
+        Language::En,
+    );
+    state.alert_threshold = Some(3500.0);
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3400.0), rate_result("trm", 3400.0)]),
+    );
+    state = update(
+        state,
+        Message::Fetched(vec![rate_result("te", 3410.0), rate_result("trm", 4000.0)]),
+    );
+    assert!(state.alert_armed);
+    assert_eq!(state.alert_notice, None);
+}
+
+#[test]
+fn view_renders_alert_threshold_prompt_and_notice() {
+    let mut state = sample_state();
+    state.alert_threshold = Some(3500.0);
+    let output = render(&state, 120, 32);
+    let stripped = strip_ansi(&output);
+    assert!(stripped.contains("a alert"));
+    assert!(stripped.contains("alert ≥ 3.500 COP"));
+
+    state.alert_input = Some("3499".to_string());
+    state.alert_invalid = true;
+    let output = strip_ansi(&render(&state, 120, 32));
+    assert!(output.contains("alert threshold COP (empty disables): 3499_"));
+    assert!(output.contains("invalid threshold"));
+
+    state.alert_input = None;
+    state.alert_invalid = false;
+    state.alert_notice = Some(AlertNotice {
+        source: "te".to_string(),
+        rate: 3510.0,
+        threshold: 3500.0,
+    });
+    let output = render(&state, 120, 32);
+    let stripped = strip_ansi(&output);
+    assert!(stripped.contains("ALERT: TradingEconomics 3.510 COP ≥ 3.500 COP"));
+    assert!(output.contains("\x1b[48;5;52m"));
+
+    state.language = Language::Es;
+    state.alert_notice = None;
+    state.alert_input = Some(String::new());
+    let output = strip_ansi(&render(&state, 120, 32));
+    assert!(output.contains("umbral de alerta COP (vacío desactiva): _"));
+    assert!(output.contains("a alerta"));
+}
+
+#[test]
+fn alert_store_persists_threshold_and_armed_state() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("nested").join("alert.json");
+    let store = AlertStore::new(&path);
+    assert_eq!(store.load(), AlertConfig::default());
+
+    store
+        .save(&AlertConfig {
+            threshold: Some(3500.0),
+            armed: false,
+        })
+        .unwrap();
+    assert_eq!(
+        store.load(),
+        AlertConfig {
+            threshold: Some(3500.0),
+            armed: false,
+        }
+    );
+
+    store
+        .save(&AlertConfig {
+            threshold: None,
+            armed: false,
+        })
+        .unwrap();
+    assert_eq!(store.load(), AlertConfig::default());
+
+    std::fs::write(&path, "{not-json").unwrap();
+    assert_eq!(store.load(), AlertConfig::default());
 }
 
 fn strip_ansi(text: &str) -> String {

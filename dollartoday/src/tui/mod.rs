@@ -1,3 +1,4 @@
+pub mod alert_store;
 pub mod app;
 pub mod chart;
 pub mod messages;

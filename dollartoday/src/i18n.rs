@@ -8,10 +8,10 @@ pub enum Language {
 pub fn template(language: Language, key: &str) -> &'static str {
     match (language, key) {
         (Language::En, "header_controls") => {
-            "every %{interval} · ←→ point · ↑↓ zoom · f range · q quit · r refresh · s source · g day/month"
+            "every %{interval} · ←→ point · ↑↓ zoom · f range · a alert · q quit · r refresh · s source · g day/month"
         }
         (Language::Es, "header_controls") => {
-            "cada %{interval} · ←→ punto · ↑↓ zoom · f rango · q salir · r refrescar · s fuente · g día/mes"
+            "cada %{interval} · ←→ punto · ↑↓ zoom · f rango · a alerta · q salir · r refrescar · s fuente · g día/mes"
         }
         (Language::En, "waiting_data") => "waiting for data...",
         (Language::Es, "waiting_data") => "esperando datos...",
@@ -22,6 +22,18 @@ pub fn template(language: Language, key: &str) -> &'static str {
         (Language::En, "history_chart") => "History · %{label}",
         (Language::En, "range_label") => "f range",
         (Language::Es, "range_label") => "f rango",
+        (Language::En, "alert_prompt") => "alert threshold COP (empty disables): ",
+        (Language::Es, "alert_prompt") => "umbral de alerta COP (vacío desactiva): ",
+        (Language::En, "alert_invalid") => "invalid threshold",
+        (Language::Es, "alert_invalid") => "umbral inválido",
+        (Language::En, "alert_fired") => "ALERT: %{source} %{rate} COP ≥ %{threshold} COP",
+        (Language::Es, "alert_fired") => "ALERTA: %{source} %{rate} COP ≥ %{threshold} COP",
+        (Language::En, "alert_threshold") => "alert ≥ %{threshold} COP",
+        (Language::Es, "alert_threshold") => "alerta ≥ %{threshold} COP",
+        (Language::En, "alert_notification_title") => "USD/COP alert",
+        (Language::Es, "alert_notification_title") => "Alerta USD/COP",
+        (Language::En, "alert_notification_body") => "%{source} is %{rate} COP (≥ %{threshold} COP)",
+        (Language::Es, "alert_notification_body") => "%{source} está en %{rate} COP (≥ %{threshold} COP)",
         (Language::Es, "history_chart") => "Historial · %{label}",
         (Language::En, "collecting") => "(collecting data...)",
         (Language::Es, "collecting") => "(recolectando datos...)",

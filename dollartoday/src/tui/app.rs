@@ -1,10 +1,13 @@
+use crate::i18n::t;
 use crate::rate_provider::FetchProvider;
 use crate::rate_repository::RateRepository;
+use crate::tui::alert_store::{AlertConfig, AlertStore};
 use crate::tui::messages::Message;
 use crate::tui::screen::{Input, Screen};
 use crate::tui::state::State;
 use crate::tui::update::update;
-use crate::tui::view::render;
+use crate::tui::view::{render, source_label};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -20,14 +23,20 @@ pub struct App {
     sources: Vec<String>,
     interval: f64,
     state: State,
+    alert_store: AlertStore,
+    alert_config: AlertConfig,
 }
 
 impl App {
     pub fn new(
         provider: Arc<dyn FetchProvider>,
         repository: Option<Arc<RateRepository>>,
-        state: State,
+        mut state: State,
+        alert_store: AlertStore,
     ) -> Self {
+        let alert_config = alert_store.load();
+        state.alert_threshold = alert_config.threshold;
+        state.alert_armed = alert_config.armed;
         let sources = state.sources.clone();
         let interval = state.interval;
         Self {
@@ -36,6 +45,8 @@ impl App {
             sources,
             interval,
             state,
+            alert_store,
+            alert_config,
         }
     }
 
@@ -66,35 +77,26 @@ impl App {
             if let Some(input) = screen.read_input(Duration::from_millis(100)) {
                 match input {
                     Input::Key(ch) => {
-                        if ch == 'r' || ch == 'R' {
+                        let editing = self.state.alert_input.is_some();
+                        if (ch == 'r' || ch == 'R') && !editing {
                             let _ = command_tx.send(WorkerCommand::Refresh);
                         }
-                        if ch == 'g' || ch == 'G' {
-                            self.state = update(self.state.clone(), Message::Key(ch));
+                        self.apply(Message::Key(ch), &screen);
+                        if (ch == 'g' || ch == 'G') && !editing {
                             self.reload_stats();
-                        } else {
-                            self.state = update(self.state.clone(), Message::Key(ch));
                         }
                     }
-                    Input::Left => {
-                        self.state = update(self.state.clone(), Message::MoveSelection(-1));
-                    }
-                    Input::Right => {
-                        self.state = update(self.state.clone(), Message::MoveSelection(1));
-                    }
-                    Input::Up => {
-                        self.state = update(self.state.clone(), Message::Zoom(1));
-                    }
-                    Input::Down => {
-                        self.state = update(self.state.clone(), Message::Zoom(-1));
-                    }
+                    Input::Left => self.apply(Message::MoveSelection(-1), &screen),
+                    Input::Right => self.apply(Message::MoveSelection(1), &screen),
+                    Input::Up => self.apply(Message::Zoom(1), &screen),
+                    Input::Down => self.apply(Message::Zoom(-1), &screen),
                     Input::Resize => {}
                 }
                 self.draw(&screen)?;
             }
             while let Ok(message) = result_rx.try_recv() {
                 let is_fetched = matches!(message, Message::Fetched(_));
-                self.state = update(self.state.clone(), message);
+                self.apply(message, &screen);
                 if is_fetched {
                     self.reload_stats();
                 }
@@ -102,6 +104,42 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    fn apply(&mut self, message: Message, screen: &Screen) {
+        let before = self.state.clone();
+        self.state = update(self.state.clone(), message);
+        self.sync_alert_state(&before, screen);
+    }
+
+    fn sync_alert_state(&mut self, before: &State, screen: &Screen) {
+        let config = AlertConfig {
+            threshold: self.state.alert_threshold,
+            armed: self.state.alert_armed,
+        };
+        if config != self.alert_config {
+            let _ = self.alert_store.save(&config);
+            self.alert_config = config;
+        }
+        if before.alert_armed && !self.state.alert_armed {
+            if let Some(notice) = &self.state.alert_notice {
+                screen.bell();
+                let source = source_label(&notice.source);
+                let title = t(self.state.language, "alert_notification_title", &[]);
+                let rate = crate::formatter::format_cop(notice.rate, 2);
+                let threshold = crate::formatter::format_cop(notice.threshold, 2);
+                let body = t(
+                    self.state.language,
+                    "alert_notification_body",
+                    &[
+                        ("source", &source),
+                        ("rate", &rate),
+                        ("threshold", &threshold),
+                    ],
+                );
+                send_system_notification(&title, &body);
+            }
+        }
     }
 
     fn reload_stats(&mut self) {
@@ -116,5 +154,28 @@ impl App {
         let (width, height) = Screen::size();
         let frame = render(&self.state, width, height);
         screen.draw(&frame)
+    }
+}
+
+fn send_system_notification(title: &str, body: &str) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let escape = |text: &str| text.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!(
+        "display notification \"{}\" with title \"{}\"",
+        escape(body),
+        escape(title)
+    );
+    if let Ok(mut child) = Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
     }
 }

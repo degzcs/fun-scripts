@@ -46,6 +46,12 @@ impl Screen {
         stdout.flush().map_err(|err| err.to_string())
     }
 
+    pub fn bell(&self) {
+        let mut stdout = io::stdout();
+        let _ = write!(stdout, "\x07");
+        let _ = stdout.flush();
+    }
+
     pub fn read_input(&self, timeout: Duration) -> Option<Input> {
         if !event::poll(timeout).ok()? {
             return None;
@@ -64,7 +70,9 @@ impl Screen {
                         KeyCode::Right => Some(Input::Right),
                         KeyCode::Up => Some(Input::Up),
                         KeyCode::Down => Some(Input::Down),
-                        KeyCode::Esc => Some(Input::Key('q')),
+                        KeyCode::Esc => Some(Input::Key('\u{1b}')),
+                        KeyCode::Enter => Some(Input::Key('\r')),
+                        KeyCode::Backspace => Some(Input::Key('\u{7f}')),
                         _ => None,
                     }
                 }

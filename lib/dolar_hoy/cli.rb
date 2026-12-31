@@ -10,11 +10,13 @@ module DolarHoy
       @out = out
       @async_control = async_control
       @health_check = health_check
+      alert_store = TUI::AlertStore.new(path: File.join(async_dir, 'alert.json'))
       @tui_factory = tui_factory || lambda do |opts, repository|
         since = history_since(opts)
         TUI::App.new(
           registry: registry, out: out, interval: opts[:interval], repository: repository,
-          since: since, filter: history_filter_label(opts), language: opts[:language]
+          since: since, filter: history_filter_label(opts), language: opts[:language],
+          alert_store: alert_store
         )
       end
     end

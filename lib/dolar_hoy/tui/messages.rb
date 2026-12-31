@@ -10,6 +10,7 @@ module DolarHoy
       MoveSelection = Struct.new(:delta, keyword_init: true)
       Zoom = Struct.new(:delta, keyword_init: true)
       SelectRange = Struct.new(:range, keyword_init: true)
+      AlertNotice = Struct.new(:source, :rate, :threshold, keyword_init: true)
       DbStats = Struct.new(:stats, keyword_init: true)
       Quit = Struct.new()
     end

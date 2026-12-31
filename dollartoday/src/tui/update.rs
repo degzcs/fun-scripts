@@ -1,7 +1,7 @@
 use crate::rate_provider::RateResult;
 use crate::rate_repository::GrowthGroup;
 use crate::tui::messages::Message;
-use crate::tui::state::State;
+use crate::tui::state::{AlertNotice, State};
 use crate::tui::time_range;
 use std::collections::HashMap;
 
@@ -70,6 +70,20 @@ fn apply_results(state: State, results: Vec<RateResult>) -> State {
         .iter()
         .map(|(key, values)| (key.clone(), values.clone()))
         .collect();
+    let selected = state.selected.clone();
+    let previous = history
+        .get(&selected)
+        .and_then(|values| values.last().copied())
+        .or_else(|| {
+            snapshots
+                .get(&selected)
+                .filter(|result| result.ok())
+                .and_then(|result| result.rate)
+        });
+    let selected_rate = results
+        .iter()
+        .find(|result| result.source == selected && result.ok())
+        .and_then(|result| result.rate);
 
     for result in results {
         snapshots.insert(result.source.clone(), result.clone());
@@ -92,6 +106,25 @@ fn apply_results(state: State, results: Vec<RateResult>) -> State {
         }
     }
 
+    let mut armed = state.alert_armed;
+    let mut notice = None;
+    match (state.alert_threshold, selected_rate) {
+        (None, _) => armed = true,
+        (Some(threshold), Some(rate)) => {
+            if armed && previous.is_some_and(|value| value < threshold) && rate >= threshold {
+                armed = false;
+                notice = Some(AlertNotice {
+                    source: selected,
+                    rate,
+                    threshold,
+                });
+            } else if !armed && rate < threshold {
+                armed = true;
+            }
+        }
+        _ => {}
+    }
+
     let mut next = state;
     next.snapshots = snapshots;
     next.history = history;
@@ -102,12 +135,21 @@ fn apply_results(state: State, results: Vec<RateResult>) -> State {
     } else {
         "partial errors".to_string()
     };
+    next.alert_armed = armed;
+    next.alert_notice = notice;
     next
 }
 
 fn handle_key(state: State, key: char) -> State {
+    if key == '\u{3}' {
+        return update(state, Message::Quit);
+    }
+    if state.alert_input.is_some() {
+        return handle_alert_key(state, key);
+    }
+
     match key {
-        'q' | 'Q' | '\u{3}' => update(state, Message::Quit),
+        'q' | 'Q' | '\u{1b}' => update(state, Message::Quit),
         's' | 'S' => cycle_source(state),
         '1' | '2' | '3' => {
             let index = (key as u8 - b'1') as usize;
@@ -129,6 +171,12 @@ fn handle_key(state: State, key: char) -> State {
             let next = state.range.next();
             update(state, Message::SelectRange(next))
         }
+        'a' | 'A' => {
+            let mut next = state;
+            next.alert_input = Some(String::new());
+            next.alert_invalid = false;
+            next
+        }
         'r' | 'R' => {
             let mut next = state;
             next.status = "refresh requested".to_string();
@@ -139,6 +187,53 @@ fn handle_key(state: State, key: char) -> State {
         '+' | '=' | 'k' | 'K' => update(state, Message::Zoom(1)),
         '-' | '_' | 'j' | 'J' => update(state, Message::Zoom(-1)),
         _ => state,
+    }
+}
+
+fn handle_alert_key(mut state: State, key: char) -> State {
+    match key {
+        '\r' | '\n' => {
+            let input = state.alert_input.clone().unwrap_or_default();
+            match parse_alert_threshold(&input) {
+                Some(threshold) => {
+                    state.alert_threshold = threshold;
+                    state.alert_armed = true;
+                    state.alert_input = None;
+                    state.alert_invalid = false;
+                    state.alert_notice = None;
+                }
+                None => state.alert_invalid = true,
+            }
+        }
+        '\u{1b}' => {
+            state.alert_input = None;
+            state.alert_invalid = false;
+        }
+        '\u{7f}' | '\u{8}' => {
+            if let Some(input) = state.alert_input.as_mut() {
+                input.pop();
+            }
+            state.alert_invalid = false;
+        }
+        ch if ch.is_ascii_digit() || ch == '.' || ch == ',' => {
+            if let Some(input) = state.alert_input.as_mut() {
+                input.push(ch);
+            }
+            state.alert_invalid = false;
+        }
+        _ => {}
+    }
+    state
+}
+
+fn parse_alert_threshold(input: &str) -> Option<Option<f64>> {
+    let text = input.trim().replace(',', ".");
+    if text.is_empty() {
+        return Some(None);
+    }
+    match text.parse::<f64>() {
+        Ok(value) if value.is_finite() && value > 0.0 => Some(Some(value)),
+        _ => None,
     }
 }
 

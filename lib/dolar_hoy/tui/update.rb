@@ -54,6 +54,12 @@ module DolarHoy
         snapshots = state.snapshots.dup
         history = state.history.transform_values(&:dup)
         history_times = (state.history_times || {}).transform_values(&:dup)
+        selected = state.selected
+        previous = history[selected]&.last
+        if previous.nil? && snapshots[selected]&.ok?
+          previous = snapshots[selected].rate
+        end
+        selected_result = results.find { |result| result.source == selected && result.ok? }
 
         results.each do |result|
           snapshots[result.source] = result
@@ -65,18 +71,39 @@ module DolarHoy
           history_times[result.source] = (time_series + [result.fetched_at || Time.now]).last(HISTORY_LIMIT)
         end
 
+        armed = state.alert_armed.nil? ? true : state.alert_armed
+        notice = nil
+        threshold = state.alert_threshold
+        if threshold.nil?
+          armed = true
+        elsif selected_result&.rate
+          rate = selected_result.rate
+          if armed && previous && previous < threshold && rate >= threshold
+            armed = false
+            notice = Messages::AlertNotice.new(source: selected, rate: rate, threshold: threshold)
+          elsif !armed && rate < threshold
+            armed = true
+          end
+        end
+
         state.dup.tap do |next_state|
           next_state.snapshots = snapshots
           next_state.history = history
           next_state.history_times = history_times
           next_state.fetching = false
           next_state.status = results.all?(&:ok?) ? 'ok' : 'partial errors'
+          next_state.alert_armed = armed
+          next_state.alert_notice = notice
         end
       end
 
       def handle_key(state, key)
+        return update(state, Messages::Quit.new) if key == "\u0003"
+
+        return handle_alert_key(state, key) unless state.alert_input.nil?
+
         case key
-        when 'q', 'Q', "\u0003"
+        when 'q', 'Q'
           update(state, Messages::Quit.new)
         when 's', 'S'
           cycle_source(state)
@@ -88,6 +115,11 @@ module DolarHoy
           update(state, Messages::SelectGrowthGroup.new(group: next_group))
         when 'f', 'F'
           update(state, Messages::SelectRange.new(range: TimeRange.next(state.range)))
+        when 'a', 'A'
+          state.dup.tap do |next_state|
+            next_state.alert_input = ''
+            next_state.alert_invalid = false
+          end
         when 'r', 'R'
           state.dup.tap { |next_state| next_state.status = 'refresh requested' }
         when :left, 'h', 'H'
@@ -101,6 +133,49 @@ module DolarHoy
         else
           state
         end
+      end
+
+      def handle_alert_key(state, key)
+        case key
+        when "\r", "\n"
+          parsed = parse_alert_threshold(state.alert_input)
+          return state.dup.tap { |next_state| next_state.alert_invalid = true } if parsed == :invalid
+
+          state.dup.tap do |next_state|
+            next_state.alert_threshold = parsed
+            next_state.alert_armed = true
+            next_state.alert_input = nil
+            next_state.alert_invalid = false
+            next_state.alert_notice = nil
+          end
+        when "\e"
+          state.dup.tap do |next_state|
+            next_state.alert_input = nil
+            next_state.alert_invalid = false
+          end
+        when "\u007f", "\b"
+          state.dup.tap do |next_state|
+            next_state.alert_input = (state.alert_input || '')[0...-1] || ''
+            next_state.alert_invalid = false
+          end
+        else
+          return state unless key.is_a?(String) && key.match?(/\A[0-9.,]\z/)
+
+          state.dup.tap do |next_state|
+            next_state.alert_input = "#{state.alert_input}#{key}"
+            next_state.alert_invalid = false
+          end
+        end
+      end
+
+      def parse_alert_threshold(input)
+        text = input.to_s.strip.tr(',', '.')
+        return nil if text.empty?
+
+        value = Float(text)
+        value.finite? && value.positive? ? value : :invalid
+      rescue ArgumentError
+        :invalid
       end
 
       def move_selection(state, delta)

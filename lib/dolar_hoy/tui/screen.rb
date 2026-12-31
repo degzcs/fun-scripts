@@ -33,6 +33,11 @@ module DolarHoy
         @out.flush
       end
 
+      def bell
+        @out.write("\a")
+        @out.flush
+      end
+
       def read_key(timeout)
         ready = IO.select([@input], nil, nil, timeout)
         return nil unless ready

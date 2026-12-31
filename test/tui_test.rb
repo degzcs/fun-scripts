@@ -559,7 +559,7 @@ class ViewTest < Minitest::Test
     assert_includes output, '2 muestras'
     assert_includes output, 'mín 3.480'
     assert_includes output, 'Diferencia TRM vs TE'
-    assert_includes output, 'cada 5s · ←→ punto · ↑↓ zoom · f rango · q salir · r refrescar · s fuente · g día/mes'
+    assert_includes output, 'cada 5s · ←→ punto · ↑↓ zoom · f rango · a alerta · q salir · r refrescar · s fuente · g día/mes'
 
     empty = DolarHoy::TUI::State.initial(interval: 5.0, language: :es)
     empty_output = rendered(empty)
@@ -796,5 +796,327 @@ class AppTest < Minitest::Test
     refute_empty screen.frames
     assert_includes screen.frames.first, 'DOLAR HOY'
     assert state.quit
+  end
+end
+
+
+class AlertUpdateTest < Minitest::Test
+  def initial
+    DolarHoy::TUI::State.initial(interval: 5.0)
+  end
+
+  def result(source, rate = nil, error = nil)
+    DolarHoy::RateResult.new(source: source, rate: rate, fetched_at: Time.at(0), error: error)
+  end
+
+  def key(state, value)
+    DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: value))
+  end
+
+  def fetched(state, rates = {})
+    results = rates.map { |source, rate| result(source, rate) }
+    DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Fetched.new(results: results))
+  end
+
+  def test_initial_alert_defaults
+    state = initial
+
+    assert_nil state.alert_threshold
+    assert state.alert_armed
+    assert_nil state.alert_input
+    refute state.alert_invalid
+    assert_nil state.alert_notice
+  end
+
+  def test_key_a_prompt_saves_threshold_and_ignores_other_shortcuts
+    state = key(initial, 'a')
+    assert_equal '', state.alert_input
+
+    %w[3 5 0 0].each { |char| state = key(state, char) }
+    state = key(state, 's')
+    assert_equal '3500', state.alert_input
+    assert_equal :te, state.selected
+
+    state = key(state, "\r")
+    assert_nil state.alert_input
+    assert_in_delta 3500.0, state.alert_threshold, 0.001
+    assert state.alert_armed
+    refute state.alert_invalid
+  end
+
+  def test_alert_prompt_accepts_comma_backspace_and_cancel
+    state = key(initial, 'a')
+    %w[3 , 5].each { |char| state = key(state, char) }
+    state = key(state, "\u007f")
+    state = key(state, '5')
+    state = key(state, "\r")
+    assert_in_delta 3.5, state.alert_threshold, 0.001
+
+    state = key(state, 'a')
+    %w[9 9].each { |char| state = key(state, char) }
+    state = key(state, "\e")
+    assert_nil state.alert_input
+    assert_in_delta 3.5, state.alert_threshold, 0.001
+  end
+
+  def test_alert_prompt_validates_and_empty_disables
+    state = key(initial, 'a')
+    %w[1 2 . .].each { |char| state = key(state, char) }
+    state = key(state, "\r")
+    assert_equal '12..', state.alert_input
+    assert state.alert_invalid
+
+    state = key(state, "\u007f")
+    state = key(state, "\u007f")
+    assert_equal '12', state.alert_input
+    refute state.alert_invalid
+    state = key(state, "\r")
+    assert_in_delta 12.0, state.alert_threshold, 0.001
+
+    state = key(state, 'a')
+    state = key(state, "\r")
+    assert_nil state.alert_threshold
+    assert state.alert_armed
+    assert_nil state.alert_input
+  end
+
+  def test_alert_fires_only_on_crossing_and_rearms_below_threshold
+    state = initial.dup
+    state.alert_threshold = 3500.0
+    state = fetched(state, te: 3400.0, trm: 3400.0)
+    assert state.alert_armed
+    assert_nil state.alert_notice
+
+    state = fetched(state, te: 3500.0, trm: 4000.0)
+    refute state.alert_armed
+    refute_nil state.alert_notice
+    assert_equal :te, state.alert_notice.source
+    assert_in_delta 3500.0, state.alert_notice.rate, 0.001
+    assert_in_delta 3500.0, state.alert_notice.threshold, 0.001
+
+    state = fetched(state, te: 3600.0, trm: 3600.0)
+    refute state.alert_armed
+    assert_nil state.alert_notice
+
+    state = fetched(state, te: 3400.0, trm: 3400.0)
+    assert state.alert_armed
+    assert_nil state.alert_notice
+
+    state = fetched(state, te: 3550.0, trm: 3550.0)
+    refute state.alert_armed
+    refute_nil state.alert_notice
+    assert_in_delta 3550.0, state.alert_notice.rate, 0.001
+
+    state = fetched(state, te: nil, trm: 3600.0)
+    refute state.alert_armed
+    assert_nil state.alert_notice
+  end
+
+  def test_alert_uses_selected_source_only
+    state = initial.dup
+    state.alert_threshold = 3500.0
+    state = fetched(state, te: 3400.0, trm: 3400.0)
+    state = fetched(state, te: 3410.0, trm: 4000.0)
+
+    assert state.alert_armed
+    assert_nil state.alert_notice
+  end
+
+  def test_saving_threshold_rearms_alert_and_clears_notice
+    state = initial.dup
+    state.alert_threshold = 3500.0
+    state = fetched(state, te: 3400.0, trm: 3400.0)
+    state = fetched(state, te: 3510.0, trm: 3510.0)
+    refute state.alert_armed
+    refute_nil state.alert_notice
+
+    state = key(state, 'a')
+    %w[3 6 0 0].each { |char| state = key(state, char) }
+    state = key(state, "\r")
+    assert state.alert_armed
+    assert_nil state.alert_notice
+    assert_in_delta 3600.0, state.alert_threshold, 0.001
+  end
+end
+
+class AlertViewTest < Minitest::Test
+  def render(state)
+    DolarHoy::TUI::View.new(width: 120, height: 32).render(state)
+  end
+
+  def test_renders_alert_threshold_and_controls
+    state = DolarHoy::TUI::State.initial(interval: 5.0, alert_threshold: 3500.0)
+    output = render(state)
+
+    assert_includes output, 'f range · a alert · q quit'
+    assert_includes output, 'alert ≥ 3.500 COP'
+  end
+
+  def test_renders_alert_prompt_and_invalid_state
+    state = DolarHoy::TUI::State.initial(interval: 5.0, alert_input: '3499', alert_invalid: true)
+    output = render(state)
+
+    assert_includes output, 'alert threshold COP (empty disables): 3499_'
+    assert_includes output, 'invalid threshold'
+  end
+
+  def test_renders_alert_notice_with_red_header
+    state = DolarHoy::TUI::State.initial(interval: 5.0)
+    state.alert_notice = DolarHoy::TUI::Messages::AlertNotice.new(
+      source: :te, rate: 3510.0, threshold: 3500.0
+    )
+    output = render(state)
+
+    assert_includes output, 'ALERT: TradingEconomics 3.510 COP ≥ 3.500 COP'
+    assert_includes output, "\e[48;5;52m"
+  end
+
+  def test_renders_spanish_alert_prompt
+    state = DolarHoy::TUI::State.initial(interval: 5.0, language: :es, alert_input: '')
+    output = render(state)
+
+    assert_includes output, 'umbral de alerta COP (vacío desactiva): _'
+  end
+end
+
+class AlertStoreTest < Minitest::Test
+  def test_defaults_when_missing_or_malformed
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'alert.json')
+      store = DolarHoy::TUI::AlertStore.new(path: path)
+      assert_equal({ threshold: nil, armed: true }, store.load)
+
+      File.write(path, '{not-json')
+      assert_equal({ threshold: nil, armed: true }, store.load)
+    end
+  end
+
+  def test_saves_and_loads_threshold_and_armed_state
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'nested', 'alert.json')
+      store = DolarHoy::TUI::AlertStore.new(path: path)
+      assert store.save(threshold: 3500.0, armed: false)
+      assert_equal({ threshold: 3500.0, armed: false }, store.load)
+
+      assert store.save(threshold: nil, armed: false)
+      assert_equal({ threshold: nil, armed: true }, store.load)
+    end
+  end
+
+  def test_in_memory_store_when_path_nil
+    store = DolarHoy::TUI::AlertStore.new(path: nil)
+    assert_equal({ threshold: nil, armed: true }, store.load)
+    assert store.save(threshold: 3500.0, armed: false)
+    assert_equal({ threshold: nil, armed: true }, store.load)
+  end
+end
+
+class AlertAppTest < Minitest::Test
+  class FakeScreen
+    attr_reader :bells
+    attr_accessor :on_read_key
+
+    def initialize(keys)
+      @keys = keys
+      @bells = 0
+    end
+
+    def with_screen
+      yield
+    end
+
+    def bell
+      @bells += 1
+    end
+
+    def size
+      [80, 24]
+    end
+
+    def draw(_frame); end
+
+    def read_key(_timeout)
+      callback = @on_read_key
+      @on_read_key = nil
+      callback&.call
+      @keys.shift
+    end
+  end
+
+  class StaticProvider
+    def initialize(rates)
+      @rates = rates
+    end
+
+    def fetch(sources)
+      sources.map do |source|
+        DolarHoy::RateResult.new(
+          source: source, rate: @rates.fetch(source), fetched_at: Time.at(0), error: nil
+        )
+      end
+    end
+  end
+
+  class FakeNotifier
+    attr_reader :calls
+
+    def initialize
+      @calls = []
+    end
+
+    def notify(title:, body:)
+      @calls << { title: title, body: body }
+    end
+  end
+
+  def test_key_a_saves_alert_threshold
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'alert.json')
+      store = DolarHoy::TUI::AlertStore.new(path: path)
+      screen = FakeScreen.new(['a', '3', '5', '0', '0', "\r", 'q'])
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: StaticProvider.new(te: 3400.0, trm: 3400.0, google: 3400.0),
+        screen: screen,
+        alert_store: store,
+        notifier: FakeNotifier.new
+      )
+
+      state = app.run
+
+      assert_in_delta 3500.0, state.alert_threshold, 0.001
+      assert_equal({ threshold: 3500.0, armed: true }, store.load)
+    end
+  end
+
+  def test_alert_fires_bell_notification_and_persists_disarmed_state
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'alert.json')
+      store = DolarHoy::TUI::AlertStore.new(path: path)
+      store.save(threshold: 3500.0, armed: true)
+      repository = DolarHoy::RateRepository.new(File.join(dir, 'rates.sqlite3'))
+      repository.save_rate(:te, 3400.0, Time.at(100))
+      notifier = FakeNotifier.new
+      screen = FakeScreen.new([nil, 'q'])
+      screen.on_read_key = lambda { sleep 0.05 }
+      app = DolarHoy::TUI::App.new(
+        registry: DolarHoy::SourceRegistry.default,
+        provider: StaticProvider.new(te: 3510.0, trm: 3510.0, google: 3510.0),
+        screen: screen,
+        repository: repository,
+        alert_store: store,
+        notifier: notifier
+      )
+
+      state = app.run
+
+      assert_operator screen.bells, :>=, 1
+      assert_equal 1, notifier.calls.size
+      assert_equal 'USD/COP alert', notifier.calls.first[:title]
+      assert_includes notifier.calls.first[:body], 'TradingEconomics is 3.510 COP'
+      refute state.alert_armed
+      assert_equal({ threshold: 3500.0, armed: false }, store.load)
+      repository.close
+    end
   end
 end

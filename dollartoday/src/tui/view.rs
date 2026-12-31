@@ -15,6 +15,7 @@ const RED: &str = "\x1b[31m";
 const YELLOW: &str = "\x1b[33m";
 const GRAY: &str = "\x1b[90m";
 const HEADER_BG: &str = "\x1b[44m";
+const ALERT_BG: &str = "\x1b[48;5;52m";
 const GREEN_BG: &str = "\x1b[42m";
 const DIM_BG: &str = "\x1b[40m";
 
@@ -156,7 +157,12 @@ fn header(state: &State, width: usize) -> String {
         .saturating_sub(visible_length(&left) + visible_length(&right))
         .max(1);
     let content = format!("{left}{}{right}", " ".repeat(gap));
-    format!("{HEADER_BG}{BOLD}{}{RESET}", truncate(&content, width))
+    let background = if state.alert_notice.is_some() {
+        ALERT_BG
+    } else {
+        HEADER_BG
+    };
+    format!("{background}{BOLD}{}{RESET}", truncate(&content, width))
 }
 
 fn card(key: &str, state: &State, width: usize) -> Vec<String> {
@@ -258,7 +264,7 @@ fn card(key: &str, state: &State, width: usize) -> Vec<String> {
     .collect()
 }
 
-fn source_label(key: &str) -> String {
+pub(crate) fn source_label(key: &str) -> String {
     match key {
         "te" => "TradingEconomics".to_string(),
         "trm" => "TRM".to_string(),
@@ -282,10 +288,7 @@ fn aggregate(_keys: &[String], state: &State, width: usize) -> String {
     } else {
         state.selected.as_str()
     };
-    let source = state
-        .snapshots
-        .get(counterpart)
-        .and_then(|item| item.rate);
+    let source = state.snapshots.get(counterpart).and_then(|item| item.rate);
     let trm = state.snapshots.get("trm").and_then(|item| item.rate);
     let content = match (source, trm) {
         (Some(source), Some(trm)) => {
@@ -704,10 +707,7 @@ fn conversions(state: &State) -> String {
     } else {
         state.selected.as_str()
     };
-    let source = state
-        .snapshots
-        .get(counterpart)
-        .and_then(|item| item.rate);
+    let source = state.snapshots.get(counterpart).and_then(|item| item.rate);
     let trm = state.snapshots.get("trm").and_then(|item| item.rate);
     let mut parts = vec![match (source, trm) {
         (Some(source), Some(trm)) => {
@@ -741,6 +741,30 @@ fn conversions(state: &State) -> String {
 }
 
 fn footer(state: &State, keys: &[String]) -> String {
+    if let Some(input) = &state.alert_input {
+        let prompt = t(state.language, "alert_prompt", &[]);
+        let mut line = format!("  {YELLOW}{prompt}{input}_{RESET}");
+        if state.alert_invalid {
+            let invalid = t(state.language, "alert_invalid", &[]);
+            line.push_str(&format!(" {RED}{invalid}{RESET}"));
+        }
+        return line;
+    }
+    if let Some(notice) = &state.alert_notice {
+        let source = source_label(&notice.source);
+        let rate = format_cop(notice.rate, 2);
+        let threshold = format_cop(notice.threshold, 2);
+        let text = t(
+            state.language,
+            "alert_fired",
+            &[
+                ("source", &source),
+                ("rate", &rate),
+                ("threshold", &threshold),
+            ],
+        );
+        return format!("  {RED}{BOLD}{text}{RESET}");
+    }
     let status = display_status(state);
     let status_style = match state.status.as_str() {
         "ok" => GREEN_BG,
@@ -777,7 +801,19 @@ fn footer(state: &State, keys: &[String]) -> String {
     };
     let _ = keys;
     let suffix = samples_text.trim_start_matches(" · ");
-    format!("  {status_style}{BOLD} {status_text} {RESET} {source_line} {DIM}· {suffix}{RESET}")
+    let mut line = format!(
+        "  {status_style}{BOLD} {status_text} {RESET} {source_line} {DIM}· {suffix}{RESET}"
+    );
+    if let Some(threshold) = state.alert_threshold {
+        let threshold_text = format_cop(threshold, 2);
+        let alert = t(
+            state.language,
+            "alert_threshold",
+            &[("threshold", &threshold_text)],
+        );
+        line.push_str(&format!(" {DIM}·{RESET} {YELLOW}{alert}{RESET}"));
+    }
+    line
 }
 
 fn display_status(state: &State) -> String {

@@ -5,6 +5,13 @@ use crate::tui::time_range::TimeRange;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlertNotice {
+    pub source: String,
+    pub rate: f64,
+    pub threshold: f64,
+}
+
 #[derive(Debug, Clone)]
 pub struct State {
     pub interval: f64,
@@ -23,6 +30,11 @@ pub struct State {
     pub selected_index: Option<usize>,
     pub zoom_level: usize,
     pub range: TimeRange,
+    pub alert_threshold: Option<f64>,
+    pub alert_armed: bool,
+    pub alert_input: Option<String>,
+    pub alert_invalid: bool,
+    pub alert_notice: Option<AlertNotice>,
 }
 
 impl State {
@@ -58,6 +70,11 @@ impl State {
             selected_index: None,
             zoom_level: 0,
             range: TimeRange::Day,
+            alert_threshold: None,
+            alert_armed: true,
+            alert_input: None,
+            alert_invalid: false,
+            alert_notice: None,
         }
     }
 }

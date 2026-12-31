@@ -297,9 +297,16 @@ impl Cli {
             }
             state.growth_group = GrowthGroup::Day;
         }
-        App::new(provider, repository, state)
-            .run()
-            .map_err(DollarTodayError::Message)
+        App::new(
+            provider,
+            repository,
+            state,
+            crate::tui::alert_store::AlertStore::new(
+                crate::tui::alert_store::AlertStore::default_path(),
+            ),
+        )
+        .run()
+        .map_err(DollarTodayError::Message)
     }
 }
 
