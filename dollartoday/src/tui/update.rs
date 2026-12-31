@@ -102,15 +102,9 @@ fn handle_key(state: State, key: char) -> State {
     match key {
         'q' | 'Q' | '\u{3}' => update(state, Message::Quit),
         's' | 'S' => cycle_source(state),
-        '1' => {
-            if let Some(source) = state.sources.first().cloned() {
-                update(state, Message::SelectSource(source))
-            } else {
-                state
-            }
-        }
-        '2' => {
-            if let Some(source) = state.sources.get(1).cloned() {
+        '1' | '2' | '3' => {
+            let index = (key as u8 - b'1') as usize;
+            if let Some(source) = state.sources.get(index).cloned() {
                 update(state, Message::SelectSource(source))
             } else {
                 state

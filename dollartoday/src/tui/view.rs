@@ -36,13 +36,38 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
     };
 
     if width >= 76 && keys.len() > 1 {
-        let card_width = (width - 3) / 2;
-        let left = card(&keys[0], state, card_width);
-        let right = card(&keys[1], state, width - card_width - 3);
-        for index in 0..8 {
-            let left_line = left.get(index).cloned().unwrap_or_default();
-            let right_line = right.get(index).cloned().unwrap_or_default();
-            lines.push(format!("{left_line}   {right_line}"));
+        let max_columns = if keys.len() >= 3 { 3 } else { 2 };
+        for row in keys.chunks(max_columns) {
+            if row.len() == 1 {
+                for line in card(&row[0], state, width) {
+                    lines.push(line);
+                }
+                continue;
+            }
+            let columns = row.len();
+            let gaps = 3 * (columns - 1);
+            let base_width = (width - gaps) / columns;
+            let cards: Vec<Vec<String>> = row
+                .iter()
+                .enumerate()
+                .map(|(index, key)| {
+                    let card_width = if index + 1 == columns {
+                        width - base_width * (columns - 1) - gaps
+                    } else {
+                        base_width
+                    };
+                    card(key, state, card_width)
+                })
+                .collect();
+            let height = cards.first().map(Vec::len).unwrap_or(0);
+            for index in 0..height {
+                let line = cards
+                    .iter()
+                    .map(|item| item.get(index).cloned().unwrap_or_default())
+                    .collect::<Vec<_>>()
+                    .join("   ");
+                lines.push(line);
+            }
         }
     } else {
         for key in &keys {
@@ -234,25 +259,46 @@ fn source_label(key: &str) -> String {
     match key {
         "te" => "TradingEconomics".to_string(),
         "trm" => "TRM".to_string(),
+        "google" => "Google".to_string(),
         other => other.to_string(),
     }
 }
 
+fn source_short_label(key: &str) -> &str {
+    match key {
+        "te" => "TE",
+        "trm" => "TRM",
+        "google" => "Google",
+        other => other,
+    }
+}
+
 fn aggregate(_keys: &[String], state: &State, width: usize) -> String {
-    let te = state.snapshots.get("te").and_then(|item| item.rate);
+    let counterpart = if state.selected == "trm" {
+        "te"
+    } else {
+        state.selected.as_str()
+    };
+    let source = state
+        .snapshots
+        .get(counterpart)
+        .and_then(|item| item.rate);
     let trm = state.snapshots.get("trm").and_then(|item| item.rate);
-    let content = match (te, trm) {
-        (Some(te), Some(trm)) => {
-            let difference = trm - te;
+    let content = match (source, trm) {
+        (Some(source), Some(trm)) => {
+            let difference = trm - source;
             let color = if difference >= 0.0 { GREEN } else { RED };
+            let label = source_short_label(counterpart);
             format!(
-                "{BOLD}1 USD = {} COP{RESET}  {color}{} COP vs TE{RESET}  {DIM}TRM {} COP{RESET}",
-                format_cop(te, 2),
+                "{BOLD}1 USD = {} COP{RESET}  {color}{} COP vs {label}{RESET}  {DIM}TRM {} COP{RESET}",
+                format_cop(source, 2),
                 signed_number(difference, 2),
                 format_cop(trm, 2)
             )
         }
-        (Some(te), None) => format!("{BOLD}1 USD = {} COP{RESET}", format_cop(te, 2)),
+        (Some(source), None) => {
+            format!("{BOLD}1 USD = {} COP{RESET}", format_cop(source, 2))
+        }
         (None, Some(trm)) => format!("{BOLD}1 USD = {} COP{RESET}", format_cop(trm, 2)),
         (None, None) => format!("{BOLD}{}{RESET}", t(state.language, "waiting_quotes", &[])),
     };
@@ -605,23 +651,35 @@ fn db_section(stats: &DbStats, width: usize, language: Language) -> Vec<String> 
 }
 
 fn conversions(state: &State) -> String {
-    let te = state.snapshots.get("te").and_then(|item| item.rate);
+    let counterpart = if state.selected == "trm" {
+        "te"
+    } else {
+        state.selected.as_str()
+    };
+    let source = state
+        .snapshots
+        .get(counterpart)
+        .and_then(|item| item.rate);
     let trm = state.snapshots.get("trm").and_then(|item| item.rate);
-    let mut parts = vec![match (te, trm) {
-        (Some(te), Some(trm)) => {
-            let difference = trm - te;
+    let mut parts = vec![match (source, trm) {
+        (Some(source), Some(trm)) => {
+            let difference = trm - source;
             let color = if difference >= 0.0 { GREEN } else { RED };
+            let label = source_short_label(counterpart);
             format!(
-                "{BOLD}100 USD{RESET} {CYAN}TE {} COP{RESET} {DIM}│{RESET} {YELLOW}TRM {} COP{RESET} {DIM}│{RESET} {color}diff {}{RESET}",
-                format_cop(te * 100.0, 2),
+                "{BOLD}100 USD{RESET} {CYAN}{label} {} COP{RESET} {DIM}│{RESET} {YELLOW}TRM {} COP{RESET} {DIM}│{RESET} {color}diff {}{RESET}",
+                format_cop(source * 100.0, 2),
                 format_cop(trm * 100.0, 2),
                 signed_number(difference * 100.0, 2)
             )
         }
-        (Some(te), None) => format!(
-            "{BOLD}100 USD{RESET} {CYAN}TE {} COP{RESET}",
-            format_cop(te * 100.0, 2)
-        ),
+        (Some(source), None) => {
+            let label = source_short_label(counterpart);
+            format!(
+                "{BOLD}100 USD{RESET} {CYAN}{label} {} COP{RESET}",
+                format_cop(source * 100.0, 2)
+            )
+        }
         (None, Some(trm)) => format!(
             "{BOLD}100 USD{RESET} {YELLOW}TRM {} COP{RESET}",
             format_cop(trm * 100.0, 2)
@@ -650,13 +708,7 @@ fn footer(state: &State, keys: &[String]) -> String {
     } else {
         status.clone()
     };
-    let source_label = if state.selected == "te" {
-        "TradingEconomics".to_string()
-    } else if state.selected == "trm" {
-        "TRM".to_string()
-    } else {
-        state.selected.clone()
-    };
+    let source_label = source_label(&state.selected);
     let source_line = format!(
         "{DIM}{}{RESET}",
         t(state.language, "source", &[("source", &source_label)])

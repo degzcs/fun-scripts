@@ -1,6 +1,6 @@
 use crate::rate_provider::{FetchProvider, PersistingProvider, RateProvider};
 use crate::rate_repository::RateRepository;
-use crate::source_registry::SourceRegistry;
+use crate::source_registry::{RateSource, SourceRegistry};
 use signal_hook::consts::signal::{SIGINT, SIGTERM};
 use signal_hook::flag;
 use std::fs::OpenOptions;
@@ -16,11 +16,11 @@ pub fn run(interval: f64, db_path: &str) -> Result<(), String> {
     flag::register(SIGINT, terminated.clone()).map_err(|err| err.to_string())?;
     let repository = Arc::new(RateRepository::new(db_path)?);
     let registry = Arc::new(SourceRegistry::default_http());
+    let sources = registry.keys();
     let provider: Arc<dyn FetchProvider> = Arc::new(PersistingProvider::new(
         Box::new(RateProvider::new(registry)),
         repository,
     ));
-    let sources = vec!["te".to_string(), "trm".to_string()];
     log(format!(
         "async collector started pid={} interval={}s",
         std::process::id(),

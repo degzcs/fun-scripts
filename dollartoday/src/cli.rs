@@ -466,8 +466,8 @@ fn print_help() {
 No arguments launch the live terminal dashboard.\n\n\
 Options:\n\
   --once                  Fetch a single quote and exit\n\
-  --source KEY            Source to query (te, trm)\n\
-  --compare KEY           Compare reference against KEY (e.g. trm, te)\n\
+  --source KEY            Source to query (te, trm, google)\n\
+  --compare KEY           Compare reference against KEY (e.g. trm, te, google)\n\
   --rate VALUE            Manual reference rate for --compare\n\
   --usd VALUE             Convert USD to COP\n\
   --cop VALUE             Convert COP to USD\n\

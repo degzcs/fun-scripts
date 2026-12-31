@@ -1,6 +1,7 @@
 use crate::error::DollarTodayError;
 use crate::http_client::{HttpClient, NetHttpClient};
 use crate::rate_scraper::RateScraper;
+use crate::scrapers::google_finance_scraper::GoogleFinanceScraper;
 use crate::scrapers::trading_economics_scraper::TradingEconomicsScraper;
 use crate::scrapers::trm_scraper::TrmScraper;
 use std::collections::HashMap;
@@ -35,7 +36,8 @@ impl SourceRegistry {
     pub fn with_http(http: Arc<dyn HttpClient>) -> Self {
         let mut registry = Self::empty();
         registry.register("te", Box::new(TradingEconomicsScraper::new(http.clone())));
-        registry.register("trm", Box::new(TrmScraper::new(http)));
+        registry.register("trm", Box::new(TrmScraper::new(http.clone())));
+        registry.register("google", Box::new(GoogleFinanceScraper::new(http)));
         registry
     }
 

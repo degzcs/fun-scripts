@@ -9,6 +9,7 @@ use dollartoday::ops::health::parse_ps;
 use dollartoday::rate_provider::{FetchProvider, PersistingProvider, RateProvider, RateResult};
 use dollartoday::rate_repository::{GrowthGroup, RateRepository};
 use dollartoday::rate_scraper::RateScraper;
+use dollartoday::scrapers::google_finance_scraper::GoogleFinanceScraper;
 use dollartoday::scrapers::trading_economics_scraper::TradingEconomicsScraper;
 use dollartoday::scrapers::trm_scraper::TrmScraper;
 use dollartoday::source_registry::{RateSource, SourceRegistry};
@@ -159,6 +160,23 @@ fn scrapers_parse_html_and_json() {
         body: r#"[{"valor":"4012.5"}]"#.to_string(),
     }));
     assert_eq!(scraper.fetch().unwrap(), 4012.5);
+
+    let google_html = r#"<html><body><div class="N6SYTe"><span jsname="Pdsbrc"><span>3,479.2532</span></span></div></body></html>"#;
+    let scraper = GoogleFinanceScraper::new(Arc::new(FakeHttp {
+        body: google_html.to_string(),
+    }));
+    assert_eq!(scraper.fetch().unwrap(), 3479.2532);
+
+    let google_fallback = r#"<html><body><div data-last-price="3481.4"></div></body></html>"#;
+    let scraper = GoogleFinanceScraper::new(Arc::new(FakeHttp {
+        body: google_fallback.to_string(),
+    }));
+    assert_eq!(scraper.fetch().unwrap(), 3481.4);
+
+    let scraper = GoogleFinanceScraper::new(Arc::new(FakeHttp {
+        body: "<html><body>Verifying...</body></html>".to_string(),
+    }));
+    assert!(scraper.fetch().is_err());
 }
 
 #[test]
@@ -197,7 +215,9 @@ fn registry_provider_and_persisting_provider() {
         body: "{}".to_string(),
     }));
     assert!(registry.has_key("te"));
-    assert_eq!(registry.keys(), vec!["te", "trm"]);
+    assert_eq!(registry.keys(), vec!["te", "trm", "google"]);
+    assert_eq!(registry.label_for("google").unwrap(), "Google");
+    assert!(registry.fetch_rate("google").is_err());
     assert!(registry.fetch_rate("te").is_err());
 
     let dir = tempdir().unwrap();
@@ -242,6 +262,18 @@ fn update_handles_keys_sources_growth_and_quit() {
     let state = update(state, Message::Failed("boom".to_string()));
     assert_eq!(state.status, "error: boom");
     assert!(!state.fetching);
+
+    let three = State::initial(
+        60.0,
+        "te".to_string(),
+        vec!["te".to_string(), "trm".to_string(), "google".to_string()],
+        None,
+        Language::En,
+    );
+    assert_eq!(
+        update(three, Message::Key('3')).selected,
+        "google".to_string()
+    );
 }
 
 #[test]
@@ -322,12 +354,55 @@ fn view_highlights_selected_point_and_shows_time_on_x_axis() {
 }
 
 #[test]
+fn view_stats_follow_selected_google_source() {
+    let mut state = sample_state();
+    let now = Utc::now();
+    state.sources.push("google".to_string());
+    state
+        .history
+        .insert("google".to_string(), vec![4015.0, 4020.0]);
+    state
+        .history_times
+        .insert("google".to_string(), vec![now - Duration::minutes(1), now]);
+    state.snapshots.insert(
+        "google".to_string(),
+        RateResult {
+            source: "google".to_string(),
+            rate: Some(4020.0),
+            fetched_at: now,
+            error: None,
+        },
+    );
+    state.selected = "google".to_string();
+    let output = strip_ansi(&render(&state, 120, 32));
+    assert!(output.contains("vs Google"));
+    assert!(output.contains("Google 402.000 COP"));
+    assert!(!output.contains("vs TE"));
+    let compact = strip_ansi(&render(&state, 80, 24));
+    assert!(compact.contains("vs Google"));
+    assert!(compact.contains("Google 402.000 COP"));
+
+    state.selected = "trm".to_string();
+    let output = strip_ansi(&render(&state, 120, 32));
+    assert!(output.contains("vs TE"));
+    assert!(output.contains("TE 401.000 COP"));
+}
+
+#[test]
 fn i18n_english_default_and_spanish_override() {
     assert_eq!(t(Language::En, "waiting_data", &[]), "waiting for data...");
     assert_eq!(t(Language::Es, "waiting_data", &[]), "esperando datos...");
     assert_eq!(
         t(Language::Es, "history_chart", &[("label", "TRM")]),
         "Historial · TRM"
+    );
+    assert_eq!(
+        t(
+            Language::En,
+            "difference",
+            &[("source", "Google"), ("amount", "1 COP")]
+        ),
+        "TRM vs Google difference: 1 COP"
     );
 }
 
