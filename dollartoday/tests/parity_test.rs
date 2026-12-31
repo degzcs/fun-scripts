@@ -209,6 +209,14 @@ fn update_handles_keys_sources_growth_and_quit() {
     assert_eq!(state.selected, "trm");
     let state = update(state, Message::Key('g'));
     assert_eq!(state.growth_group, GrowthGroup::Month);
+    let state = update(state, Message::MoveSelection(-1));
+    assert_eq!(state.selected_index, Some(0));
+    let state = update(state, Message::MoveSelection(1));
+    assert_eq!(state.selected_index, Some(1));
+    let state = update(state, Message::Zoom(1));
+    assert_eq!(state.zoom_level, 1);
+    let state = update(state, Message::Zoom(-1));
+    assert_eq!(state.zoom_level, 0);
     let state = update(state, Message::Key('q'));
     assert!(state.quit);
     let state = update(state, Message::Failed("boom".to_string()));
@@ -234,6 +242,29 @@ fn view_fits_terminal_dimensions_and_shows_chart() {
     assert!(strip_ansi(&output).contains("History · TradingEconomics"));
     assert!(strip_ansi(&output).contains("filter: last 2 h"));
     assert!(strip_ansi(&output).contains("4.010"));
+
+    let mut state = sample_state();
+    let base = Utc.with_ymd_and_hms(2026, 12, 30, 10, 0, 0).unwrap();
+    state
+        .history
+        .insert("te".to_string(), vec![3480.0, 3485.0, 3489.55, 3475.0]);
+    state.history_times.insert(
+        "te".to_string(),
+        vec![
+            base,
+            base + Duration::minutes(15),
+            base + Duration::minutes(30),
+            base + Duration::minutes(45),
+        ],
+    );
+    state.selected_index = Some(1);
+    state.zoom_level = 1;
+    let output = strip_ansi(&render(&state, 120, 32));
+    assert!(output.contains("selected"));
+    assert!(output.contains("3.485"));
+    assert!(output.contains("2/4"));
+    assert!(output.contains("zoom ×2"));
+    assert!(output.contains("2 samples"));
 }
 
 #[test]

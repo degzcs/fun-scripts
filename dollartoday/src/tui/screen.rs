@@ -9,6 +9,10 @@ use std::time::Duration;
 
 pub enum Input {
     Key(char),
+    Left,
+    Right,
+    Up,
+    Down,
     Resize,
 }
 
@@ -56,6 +60,10 @@ impl Screen {
                 } else {
                     match key.code {
                         KeyCode::Char(ch) => Some(Input::Key(ch)),
+                        KeyCode::Left => Some(Input::Left),
+                        KeyCode::Right => Some(Input::Right),
+                        KeyCode::Up => Some(Input::Up),
+                        KeyCode::Down => Some(Input::Down),
                         KeyCode::Esc => Some(Input::Key('q')),
                         _ => None,
                     }

@@ -30,7 +30,13 @@ pub fn template(language: Language, key: &str) -> &'static str {
         (Language::En, "chart_multi") => " · %{count} samples · min %{min} · max %{max}",
         (Language::Es, "chart_multi") => " · %{count} muestras · mín %{min} · máx %{max}",
         (Language::En, "chart_filter") => "%{base} · filter: %{filter}",
+        (Language::En, "selected_point") => "selected %{time} · %{rate} COP · %{index}/%{total}",
+        (Language::En, "zoom_level") => "zoom ×%{factor}",
         (Language::Es, "chart_filter") => "%{base} · filtro: %{filter}",
+        (Language::Es, "selected_point") => {
+            "seleccionado %{time} · %{rate} COP · %{index}/%{total}"
+        }
+        (Language::Es, "zoom_level") => "zoom ×%{factor}",
         (Language::En, "db_no_storage") => "DB: storage disabled",
         (Language::Es, "db_no_storage") => "DB: sin almacenamiento",
         (Language::En, "db_growth") => " · growth by %{group} (g)",

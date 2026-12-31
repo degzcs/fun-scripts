@@ -76,6 +76,18 @@ impl App {
                             self.state = update(self.state.clone(), Message::Key(ch));
                         }
                     }
+                    Input::Left => {
+                        self.state = update(self.state.clone(), Message::MoveSelection(-1));
+                    }
+                    Input::Right => {
+                        self.state = update(self.state.clone(), Message::MoveSelection(1));
+                    }
+                    Input::Up => {
+                        self.state = update(self.state.clone(), Message::Zoom(1));
+                    }
+                    Input::Down => {
+                        self.state = update(self.state.clone(), Message::Zoom(-1));
+                    }
                     Input::Resize => {}
                 }
                 self.draw(&screen)?;

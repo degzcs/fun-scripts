@@ -19,6 +19,8 @@ pub struct State {
     pub db_stats: Option<DbStats>,
     pub growth_group: GrowthGroup,
     pub language: Language,
+    pub selected_index: Option<usize>,
+    pub zoom_level: usize,
 }
 
 impl State {
@@ -51,6 +53,8 @@ impl State {
             db_stats: None,
             growth_group: GrowthGroup::Day,
             language,
+            selected_index: None,
+            zoom_level: 0,
         }
     }
 }

@@ -25,6 +25,8 @@ pub fn update(state: State, message: Message) -> State {
         Message::SelectSource(source) => {
             let mut next = state;
             next.selected = source;
+            next.selected_index = None;
+            next.zoom_level = 0;
             next
         }
         Message::SelectGrowthGroup(group) => {
@@ -32,6 +34,8 @@ pub fn update(state: State, message: Message) -> State {
             next.growth_group = group;
             next
         }
+        Message::MoveSelection(delta) => move_selection(state, delta),
+        Message::Zoom(delta) => zoom(state, delta),
         Message::DbStats(stats) => {
             let mut next = state;
             next.growth_group = stats.group.clone();
@@ -125,8 +129,33 @@ fn handle_key(state: State, key: char) -> State {
             next.status = "refresh requested".to_string();
             next
         }
+        '+' | '=' | 'k' | 'K' => update(state, Message::Zoom(1)),
+        '-' | '_' | 'j' | 'J' => update(state, Message::Zoom(-1)),
         _ => state,
     }
+}
+
+fn move_selection(state: State, delta: i32) -> State {
+    let length = state
+        .history
+        .get(&state.selected)
+        .map(Vec::len)
+        .unwrap_or(0);
+    if length == 0 {
+        return state;
+    }
+    let current = state.selected_index.unwrap_or(length - 1) as i32;
+    let next_index = (current + delta).clamp(0, length as i32 - 1) as usize;
+    let mut next = state;
+    next.selected_index = Some(next_index);
+    next
+}
+
+fn zoom(state: State, delta: i32) -> State {
+    let level = (state.zoom_level as i32 + delta).clamp(0, 14) as usize;
+    let mut next = state;
+    next.zoom_level = level;
+    next
 }
 
 fn cycle_source(state: State) -> State {

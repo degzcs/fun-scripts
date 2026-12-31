@@ -59,16 +59,28 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
     .max(2);
 
     let selected = state.selected.clone();
-    let values: Vec<f64> = state.history.get(&selected).cloned().unwrap_or_default();
-    let times: Vec<DateTime<Utc>> = state
+    let full_values: Vec<f64> = state.history.get(&selected).cloned().unwrap_or_default();
+    let full_times: Vec<DateTime<Utc>> = state
         .history_times
         .get(&selected)
-        .filter(|history_times| history_times.len() == values.len())
+        .filter(|history_times| history_times.len() == full_values.len())
         .cloned()
         .unwrap_or_default();
+    let (values, times, selection) = chart_window(state, &full_values, &full_times);
     let title = chart_title(state, &selected, &values, width);
-    let chart_lines = chart_lines(state, &selected, &values, &times, width, chart_height);
+    let selection_text = selection
+        .as_ref()
+        .and_then(|info| selection_line(state, info, width));
+    let plot_height = if selection_text.is_some() {
+        chart_height.saturating_sub(1).max(2)
+    } else {
+        chart_height
+    };
+    let chart_lines = chart_lines(state, &selected, &values, &times, width, plot_height);
     let mut chart_block = vec![title];
+    if let Some(line) = selection_text {
+        chart_block.push(line);
+    }
     chart_block.extend(chart_lines);
     lines.extend(chart_block);
 
@@ -237,6 +249,51 @@ fn aggregate(_keys: &[String], state: &State, width: usize) -> String {
     format!("  {}", truncate(&content, inner))
 }
 
+struct SelectionInfo {
+    index: usize,
+    total: usize,
+    value: f64,
+    time: Option<DateTime<Utc>>,
+}
+
+fn chart_window(
+    state: &State,
+    values: &[f64],
+    times: &[DateTime<Utc>],
+) -> (Vec<f64>, Vec<DateTime<Utc>>, Option<SelectionInfo>) {
+    if values.is_empty() {
+        return (Vec::new(), Vec::new(), None);
+    }
+    let length = values.len();
+    let window = if state.zoom_level == 0 {
+        length
+    } else {
+        let divisor = 2f64.powi(state.zoom_level.min(20) as i32);
+        ((length as f64 / divisor).ceil() as usize)
+            .max(2)
+            .min(length)
+    };
+    let center = state.selected_index.unwrap_or(length - 1).min(length - 1);
+    let start = if window >= length {
+        0
+    } else {
+        center.saturating_sub(window / 2).min(length - window)
+    };
+    let finish = start + window;
+    let slice_times = if times.len() == length {
+        times[start..finish].to_vec()
+    } else {
+        Vec::new()
+    };
+    let selection = SelectionInfo {
+        index: center + 1,
+        total: length,
+        value: values[center],
+        time: times.get(center).copied(),
+    };
+    (values[start..finish].to_vec(), slice_times, Some(selection))
+}
+
 fn chart_title(state: &State, source: &str, values: &[f64], width: usize) -> String {
     let label = source_label(source);
     let detail = if values.is_empty() {
@@ -270,6 +327,40 @@ fn chart_title(state: &State, source: &str, values: &[f64], width: usize) -> Str
         "  {BOLD}{}{RESET}",
         truncate(&title, width.saturating_sub(2))
     )
+}
+
+fn selection_line(state: &State, selection: &SelectionInfo, width: usize) -> Option<String> {
+    let time = selection
+        .time
+        .map(format_selected_time)
+        .unwrap_or_else(|| "--:--:--".to_string());
+    let mut summary = t(
+        state.language,
+        "selected_point",
+        &[
+            ("time", &time),
+            ("rate", &format_cop(selection.value, 2)),
+            ("index", &selection.index.to_string()),
+            ("total", &selection.total.to_string()),
+        ],
+    );
+    if state.zoom_level > 0 {
+        let factor = 2usize.pow(state.zoom_level.min(20) as u32).to_string();
+        summary.push_str(&format!(
+            " · {}",
+            t(state.language, "zoom_level", &[("factor", &factor)])
+        ));
+    }
+    Some(format!(
+        "  {DIM}{}{RESET}",
+        truncate(&summary, width.saturating_sub(2))
+    ))
+}
+
+fn format_selected_time(time: DateTime<Utc>) -> String {
+    time.with_timezone(&Local)
+        .format("%d/%m %H:%M:%S")
+        .to_string()
 }
 
 fn chart_lines(

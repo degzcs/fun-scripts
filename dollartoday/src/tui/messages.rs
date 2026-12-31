@@ -9,6 +9,8 @@ pub enum Message {
     Key(char),
     SelectSource(String),
     SelectGrowthGroup(GrowthGroup),
+    MoveSelection(i32),
+    Zoom(i32),
     DbStats(DbStats),
     Quit,
 }
