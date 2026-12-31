@@ -186,7 +186,7 @@ class UpdateTest < Minitest::Test
     assert_nil state.selected_index
     assert_equal 2, state.zoom_level
 
-    %i[month year five_years all day].each do |expected|
+    %i[ten_days thirty_days sixty_days all day].each do |expected|
       state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: 'f'))
       assert_equal expected, state.range
     end
@@ -422,10 +422,10 @@ class ViewTest < Minitest::Test
     assert_includes stripped, 'range'
     assert_includes stripped, '1D'
     assert_includes stripped, '5D'
-    assert_includes stripped, '1M'
-    assert_includes stripped, '1Y'
-    assert_includes stripped, '5Y'
-    assert_includes stripped, 'Max'
+    assert_includes stripped, '10D'
+    assert_includes stripped, '30D'
+    assert_includes stripped, '60D'
+    assert_includes stripped, 'MAX'
     assert_includes output, "\e[48;5;24m\e[38;5;231m\e[1m 1D \e[0m"
     assert_includes stripped, '2 samples'
     assert_includes stripped, 'min 3.480'

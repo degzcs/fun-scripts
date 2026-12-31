@@ -5,6 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+const RETENTION_DAYS: i64 = 100;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GrowthGroup {
     Day,
@@ -58,13 +60,16 @@ impl RateRepository {
                     fetched_at TEXT NOT NULL,
                     UNIQUE(source, fetched_at)
                 );
-                CREATE INDEX IF NOT EXISTS idx_rates_source_fetched_at ON rates(source, fetched_at);",
+                CREATE INDEX IF NOT EXISTS idx_rates_source_fetched_at ON rates(source, fetched_at);
+                CREATE INDEX IF NOT EXISTS idx_rates_fetched_at ON rates(fetched_at);",
             )
             .map_err(|err| err.to_string())?;
-        Ok(Self {
+        let repository = Self {
             path,
             connection: Mutex::new(connection),
-        })
+        };
+        repository.prune_expired();
+        Ok(repository)
     }
 
     pub fn save_results(&self, results: &[RateResult]) {
@@ -74,6 +79,18 @@ impl RateRepository {
                     let _ = self.save_rate(&result.source, rate, result.fetched_at);
                 }
             }
+        }
+        self.prune_expired();
+    }
+
+    fn prune_expired(&self) {
+        let cutoff = (Utc::now() - chrono::Duration::days(RETENTION_DAYS))
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        if let Ok(connection) = self.connection.lock() {
+            let _ = connection.execute(
+                "DELETE FROM rates WHERE fetched_at < ?1",
+                params![cutoff],
+            );
         }
     }
 

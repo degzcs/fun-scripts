@@ -1,14 +1,14 @@
 module DolarHoy
   module TUI
     module TimeRange
-      VALUES = %i[day five_days month year five_years all].freeze
+      VALUES = %i[day five_days ten_days thirty_days sixty_days all].freeze
       LABELS = {
         day: '1D',
         five_days: '5D',
-        month: '1M',
-        year: '1Y',
-        five_years: '5Y',
-        all: 'Max'
+        ten_days: '10D',
+        thirty_days: '30D',
+        sixty_days: '60D',
+        all: 'MAX'
       }.freeze
       DEFAULT = :day
       DAY_SECONDS = 86_400
@@ -47,9 +47,9 @@ module DolarHoy
         case normalize(value)
         when :day then day_start
         when :five_days then day_start - (4 * DAY_SECONDS)
-        when :month then day_start - (30 * DAY_SECONDS)
-        when :year then day_start - (365 * DAY_SECONDS)
-        when :five_years then day_start - (5 * 365 * DAY_SECONDS)
+        when :ten_days then day_start - (9 * DAY_SECONDS)
+        when :thirty_days then day_start - (29 * DAY_SECONDS)
+        when :sixty_days then day_start - (59 * DAY_SECONDS)
         end
       end
     end

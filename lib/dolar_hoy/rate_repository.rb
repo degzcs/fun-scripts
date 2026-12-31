@@ -3,6 +3,8 @@ require 'fileutils'
 
 module DolarHoy
   class RateRepository
+    RETENTION_SECONDS = 100 * 86_400
+
     def initialize(path)
       require 'sqlite3'
       @path = path
@@ -12,12 +14,14 @@ module DolarHoy
       @db.busy_timeout = 5000
       @db.execute('PRAGMA journal_mode = WAL')
       migrate
+      prune_expired
     end
 
     def save_results(results)
       results.each do |result|
         save_rate(result.source, result.rate, result.fetched_at) if result.ok? && result.rate
       end
+      prune_expired
       results
     end
 
@@ -114,6 +118,13 @@ module DolarHoy
       end
     end
 
+    def prune_expired(now = Time.now.utc)
+      cutoff = (now - RETENTION_SECONDS).utc.iso8601(3)
+      @mutex.synchronize do
+        @db.execute('DELETE FROM rates WHERE fetched_at < ?', [cutoff])
+      end
+    end
+
     private
 
     def prepare_directory(path)
@@ -134,6 +145,7 @@ module DolarHoy
             UNIQUE(source, fetched_at)
           );
           CREATE INDEX IF NOT EXISTS idx_rates_source_fetched_at ON rates(source, fetched_at);
+          CREATE INDEX IF NOT EXISTS idx_rates_fetched_at ON rates(fetched_at);
         SQL
       end
     end

@@ -5,18 +5,18 @@ pub enum TimeRange {
     #[default]
     Day,
     FiveDays,
-    Month,
-    Year,
-    FiveYears,
+    TenDays,
+    ThirtyDays,
+    SixtyDays,
     All,
 }
 
 pub const VALUES: [TimeRange; 6] = [
     TimeRange::Day,
     TimeRange::FiveDays,
-    TimeRange::Month,
-    TimeRange::Year,
-    TimeRange::FiveYears,
+    TimeRange::TenDays,
+    TimeRange::ThirtyDays,
+    TimeRange::SixtyDays,
     TimeRange::All,
 ];
 
@@ -25,10 +25,10 @@ impl TimeRange {
         match self {
             TimeRange::Day => "1D",
             TimeRange::FiveDays => "5D",
-            TimeRange::Month => "1M",
-            TimeRange::Year => "1Y",
-            TimeRange::FiveYears => "5Y",
-            TimeRange::All => "Max",
+            TimeRange::TenDays => "10D",
+            TimeRange::ThirtyDays => "30D",
+            TimeRange::SixtyDays => "60D",
+            TimeRange::All => "MAX",
         }
     }
 
@@ -58,9 +58,9 @@ fn cutoff(range: TimeRange, latest: &DateTime<Utc>) -> Option<DateTime<Utc>> {
     let days = match range {
         TimeRange::Day => 0,
         TimeRange::FiveDays => 4,
-        TimeRange::Month => 30,
-        TimeRange::Year => 365,
-        TimeRange::FiveYears => 5 * 365,
+        TimeRange::TenDays => 9,
+        TimeRange::ThirtyDays => 29,
+        TimeRange::SixtyDays => 59,
         TimeRange::All => return None,
     };
     let local_latest = latest.with_timezone(&Local);

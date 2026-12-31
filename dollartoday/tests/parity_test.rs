@@ -212,6 +212,35 @@ fn repository_persists_history_latest_and_stats() {
 }
 
 #[test]
+fn repository_prunes_rows_older_than_100_days() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("rates.sqlite3");
+    let repo = RateRepository::new(&path).unwrap();
+    let now = Utc::now();
+    repo.save_rate("te", 1.0, now - Duration::days(101))
+        .unwrap();
+    repo.save_rate("te", 2.0, now - Duration::days(99))
+        .unwrap();
+    assert_eq!(repo.count(Some("te")), 2);
+
+    repo.save_results(&[RateResult {
+        source: "trm".to_string(),
+        rate: Some(3.0),
+        fetched_at: now,
+        error: None,
+    }]);
+    assert_eq!(repo.count(Some("te")), 1);
+    assert_eq!(repo.history("te", None, None), vec![2.0]);
+    assert_eq!(repo.count(Some("trm")), 1);
+
+    repo.save_rate("te", 1.0, now - Duration::days(101))
+        .unwrap();
+    drop(repo);
+    let reopened = RateRepository::new(&path).unwrap();
+    assert_eq!(reopened.history("te", None, None), vec![2.0]);
+}
+
+#[test]
 fn registry_provider_and_persisting_provider() {
     let registry = SourceRegistry::with_http(Arc::new(FakeHttp {
         body: "{}".to_string(),
@@ -292,9 +321,9 @@ fn update_cycles_chart_range_and_bounds_selection() {
 
     let mut state = state;
     for expected in [
-        TimeRange::Month,
-        TimeRange::Year,
-        TimeRange::FiveYears,
+        TimeRange::TenDays,
+        TimeRange::ThirtyDays,
+        TimeRange::SixtyDays,
         TimeRange::All,
         TimeRange::Day,
     ] {
@@ -340,10 +369,10 @@ fn view_range_pills_filter_to_current_day_and_combine_with_zoom() {
     assert!(stripped.contains("f range"));
     assert!(stripped.contains("1D"));
     assert!(stripped.contains("5D"));
-    assert!(stripped.contains("1M"));
-    assert!(stripped.contains("1Y"));
-    assert!(stripped.contains("5Y"));
-    assert!(stripped.contains("Max"));
+    assert!(stripped.contains("10D"));
+    assert!(stripped.contains("30D"));
+    assert!(stripped.contains("60D"));
+    assert!(stripped.contains("MAX"));
     assert!(output.contains("\x1b[44m\x1b[1m 1D "));
     assert!(stripped.contains("2 samples"));
     assert!(stripped.contains("min 3.485"));

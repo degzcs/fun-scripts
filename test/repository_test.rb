@@ -25,7 +25,7 @@ class RateRepositoryTest < Minitest::Test
   end
 
   def test_save_results_skips_errors
-    @repo.save_results([result(:te, 3489.55, nil, Time.at(100)), result(:trm, nil, 'boom', Time.at(100))])
+    @repo.save_results([result(:te, 3489.55, nil, Time.now - 60), result(:trm, nil, 'boom', Time.now - 60)])
 
     assert_equal 1, @repo.count
     assert_equal 1, @repo.count(:te)
@@ -110,6 +110,29 @@ class RateRepositoryTest < Minitest::Test
     assert_equal :month, stats[:group]
     assert_equal %w[2025-12 2026-01], stats[:periods].map { |period| period[:label] }
     assert_equal [1, 2], stats[:periods].map { |period| period[:rows] }
+  end
+
+  def test_prunes_rows_older_than_100_days_on_save_results
+    now = Time.now
+    @repo.save_rate(:te, 1.0, now - (101 * 86_400))
+    @repo.save_rate(:te, 2.0, now - (99 * 86_400))
+    assert_equal 2, @repo.count(:te)
+
+    @repo.save_results([result(:trm, 3.0, nil, now)])
+
+    assert_equal 1, @repo.count(:te)
+    assert_equal [2.0], @repo.history(:te)
+    assert_equal 1, @repo.count(:trm)
+  end
+
+  def test_prunes_rows_older_than_100_days_on_open
+    now = Time.now
+    @repo.save_rate(:te, 1.0, now - (101 * 86_400))
+    @repo.save_rate(:te, 2.0, now - (99 * 86_400))
+    @repo.close
+    @repo = DolarHoy::RateRepository.new(@path)
+
+    assert_equal [2.0], @repo.history(:te)
   end
 
   def test_stats_empty_database
