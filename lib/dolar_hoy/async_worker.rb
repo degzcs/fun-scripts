@@ -2,7 +2,7 @@ module DolarHoy
   class AsyncWorker
     SLEEP_SLICE = 0.25
 
-    def initialize(registry:, interval: 60.0, repository: nil, out: $stdout, error_out: $stderr)
+    def initialize(registry:, interval: 300.0, repository: nil, out: $stdout, error_out: $stderr)
       @registry = registry
       @interval = interval
       @out = out

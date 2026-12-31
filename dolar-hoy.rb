@@ -18,7 +18,7 @@
 #   dolarhoy --spanish                           # use Spanish UI (default: English)
 #   dolarhoy --days 7                            # TUI: load history from last 7 days
 # TUI keys: q quit, r refresh, s switch chart source, 1/2/3 select source, g growth day/month
-# Background collector (stores rates every 60s by default; override with --interval):
+# Background collector (stores rates every 5m by default; override with --interval):
 #   dolarhoy --async-start                       # start background collector
 #   dolarhoy --async-stop                        # stop background collector
 #   dolarhoy --info                              # show async worker resource stats and warnings

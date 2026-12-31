@@ -64,7 +64,7 @@ module DolarHoy
       worker_flag = argv.delete('--async-worker')
       options = {
         mode: nil, amount: nil, source: :te, compare: nil, rate: nil,
-        once: false, tui: nil, interval: 60.0, store: false, db: nil,
+        once: false, tui: nil, interval: 300.0, store: false, db: nil,
         no_store: false, hours: nil, days: nil, async_start: false,
         async_stop: false, async_worker: !worker_flag.nil?, info: false, language: :en
       }
@@ -78,10 +78,10 @@ module DolarHoy
           options[:once] = true
           cli_flags = true
         end
-        opts.on('--interval SECONDS', Float, 'Polling interval for TUI/async (default 60)') do |value|
+        opts.on('--interval SECONDS', Float, 'Polling interval for TUI/async (default 300)') do |value|
           options[:interval] = value
         end
-        opts.on('--async-start', 'Start background rate collector (default every 60s)') do
+        opts.on('--async-start', 'Start background rate collector (default every 300s)') do
           options[:async_start] = true
           cli_flags = true
         end

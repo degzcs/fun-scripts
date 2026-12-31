@@ -329,7 +329,7 @@ pub struct Options {
 impl Options {
     pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Self, DollarTodayError> {
         let mut options = Options {
-            interval: 60.0,
+            interval: 300.0,
             ..Default::default()
         };
         let mut index = 0;
@@ -473,7 +473,7 @@ Options:\n\
   --cop VALUE             Convert COP to USD\n\
   --hours N               TUI: show only the last N hours\n\
   --days N                TUI: show only the last N days\n\
-  --interval SECONDS      Poll interval (default 60)\n\
+  --interval SECONDS      Poll interval (default 300)\n\
   --spanish               Use Spanish labels\n\
   --db PATH               SQLite database path\n\
   --no-store              Disable SQLite persistence\n\

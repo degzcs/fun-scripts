@@ -138,7 +138,9 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
 
 fn header(state: &State, width: usize) -> String {
     let left = format!("{BOLD}  DollarToday  Colombia · USD → COP  {RESET}");
-    let interval = if state.interval == state.interval.trunc() {
+    let interval = if state.interval >= 60.0 && state.interval % 60.0 == 0.0 {
+        format!("{}m", (state.interval / 60.0) as i64)
+    } else if state.interval == state.interval.trunc() {
         format!("{}s", state.interval as i64)
     } else {
         format!("{:.1}s", state.interval).replace('.', ",")

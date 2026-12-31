@@ -1,7 +1,7 @@
 module DolarHoy
   module TUI
     class App
-      def initialize(registry: SourceRegistry.default, out: $stdout, input: $stdin, interval: 60.0,
+      def initialize(registry: SourceRegistry.default, out: $stdout, input: $stdin, interval: 300.0,
                      provider: nil, screen: nil, clock: -> { Time.now }, repository: nil, since: nil,
                      filter: nil, language: :en)
         @registry = registry

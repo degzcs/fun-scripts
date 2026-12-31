@@ -178,11 +178,11 @@ class AsyncCliTest < Minitest::Test
     assert_includes output.first, 'pid 4242'
   end
 
-  def test_async_start_defaults_to_sixty_seconds
+  def test_async_start_defaults_to_five_minutes
     control = FakeControl.new
     run_cli(['--async-start', '--db', '/tmp/test-dolarhoy.sqlite3'], control)
 
-    assert_equal '60.0', control.started_args[2]
+    assert_equal '300.0', control.started_args[2]
   end
 
   def test_async_start_reports_already_running

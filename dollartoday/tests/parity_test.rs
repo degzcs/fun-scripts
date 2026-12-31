@@ -434,6 +434,7 @@ fn async_control_removes_stale_pid() {
 fn cli_options_and_validation() {
     let options = Options::parse(&["--once", "--source=te", "--no-store", "--hours", "2"]).unwrap();
     assert!(options.once);
+    assert_eq!(options.interval, 300.0);
     assert_eq!(options.source.as_deref(), Some("te"));
     assert!(options.no_store);
     assert_eq!(options.hours, Some(2));

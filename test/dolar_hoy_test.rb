@@ -243,7 +243,7 @@ class CliTest < DolarHoyTestCase
     )
     fake_cli.run(['--no-store'])
 
-    assert_equal [60.0], calls
+    assert_equal [300.0], calls
   end
 
   def test_interval_alone_launches_tui

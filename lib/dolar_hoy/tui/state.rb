@@ -5,7 +5,7 @@ module DolarHoy
       :filter, :db_stats, :growth_group, :language, :selected_index, :zoom_level,
       keyword_init: true
     ) do
-      def self.initial(interval: 60.0, selected: :te, sources: %i[te trm], filter: nil, language: :en)
+      def self.initial(interval: 300.0, selected: :te, sources: %i[te trm], filter: nil, language: :en)
         new(
           interval: interval,
           selected: selected,
