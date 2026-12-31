@@ -188,6 +188,36 @@ class UpdateTest < Minitest::Test
     assert_nil state.filter
     assert_nil state.db_stats
     assert_equal :day, state.growth_group
+    assert_nil state.selected_index
+    assert_equal 0, state.zoom_level
+  end
+
+  def test_arrow_keys_select_point_and_zoom
+    state = DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Fetched.new(
+      results: [result(:te, 3400.0), result(:te, 3410.0), result(:te, 3420.0)]
+    ))
+
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :left))
+    assert_equal 1, state.selected_index
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :left))
+    assert_equal 0, state.selected_index
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :right))
+    assert_equal 1, state.selected_index
+
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :up))
+    assert_equal 1, state.zoom_level
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::Key.new(key: :down))
+    assert_equal 0, state.zoom_level
+  end
+
+  def test_selecting_source_resets_selection_and_zoom
+    state = initial
+    state.selected_index = 1
+    state.zoom_level = 2
+    state = DolarHoy::TUI::Update.update(state, DolarHoy::TUI::Messages::SelectSource.new(source: :trm))
+
+    assert_nil state.selected_index
+    assert_equal 0, state.zoom_level
   end
 end
 
@@ -400,12 +430,32 @@ class ViewTest < Minitest::Test
     assert_includes output, '2 muestras'
     assert_includes output, 'mín 3.480'
     assert_includes output, 'Diferencia TRM vs TE'
-    assert_includes output, 'cada 5s · q salir · r refrescar · s fuente · g día/mes'
+    assert_includes output, 'cada 5s · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes'
 
     empty = DolarHoy::TUI::State.initial(interval: 5.0, language: :es)
     empty_output = rendered(empty)
     assert_includes empty_output, 'esperando datos...'
     assert_includes empty_output, 'recolectando datos'
+  end
+
+  def test_renders_selected_point_and_zoom_window
+    state = state_with_data
+    state.history[:te] = [3480.0, 3485.0, 3489.55, 3475.0]
+    state.history_times[:te] = [
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 10, 15),
+      Time.local(2026, 12, 30, 10, 30),
+      Time.local(2026, 12, 30, 10, 45)
+    ]
+    state.selected_index = 1
+    state.zoom_level = 1
+    output = rendered(state, width: 120, height: 32)
+
+    assert_includes output, 'selected 30/12 10:15:00'
+    assert_includes output, '3.485 COP'
+    assert_includes output, '2/4'
+    assert_includes output, 'zoom ×2'
+    assert_includes output, '2 samples'
   end
 
   def test_render_is_pure

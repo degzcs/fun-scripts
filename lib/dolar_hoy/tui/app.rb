@@ -40,10 +40,12 @@ module DolarHoy
             key = @screen.read_key(0.25)
             if key
               state = Update.update(state, Messages::Key.new(key: key))
-              state = load_stats(state) if key.downcase == 'g'
+              key_name = key.respond_to?(:downcase) ? key.downcase : key.to_s.downcase
+              state = load_stats(state) if key_name == 'g'
               changed = true
             end
-            if key&.downcase == 'r' && !state.fetching
+            key_name = key.respond_to?(:downcase) ? key.downcase : key.to_s.downcase
+            if key_name == 'r' && !state.fetching
               state = Update.update(state, Messages::FetchStarted.new(at: @clock.call))
               launch_fetch
               next_fetch_at = @clock.call + @interval

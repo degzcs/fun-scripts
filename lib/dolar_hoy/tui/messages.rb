@@ -7,6 +7,8 @@ module DolarHoy
       Key = Struct.new(:key, keyword_init: true)
       SelectSource = Struct.new(:source, keyword_init: true)
       SelectGrowthGroup = Struct.new(:group, keyword_init: true)
+      MoveSelection = Struct.new(:delta, keyword_init: true)
+      Zoom = Struct.new(:delta, keyword_init: true)
       DbStats = Struct.new(:stats, keyword_init: true)
       Quit = Struct.new()
     end

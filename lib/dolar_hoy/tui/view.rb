@@ -111,15 +111,19 @@ module DolarHoy
 
       def chart_section(state, chart_height)
         selected = state.selected
-        values = state.history[selected] || []
-        times = history_times_for(state, selected, values.size)
+        full_values = state.history[selected] || []
+        full_times = history_times_for(state, selected, full_values.size)
+        values, times, point = chart_window(state, full_values, full_times)
         label = state_label(selected)
         title = chart_title(label, values, state.filter, language(state))
         heading = translate(state, :history_chart, label: label)
         lines = [" #{color(CYAN, "#{BOLD}#{heading}#{RESET}")}#{color(DIM, title)}"]
+        summary = selection_summary(state, point, language(state))
+        lines << " #{color(YELLOW, summary)}" unless summary.empty?
+        plot_height = summary.empty? ? chart_height : [chart_height - 1, 2].max
 
         if values.size < 2
-          chart_height.times do |index|
+          plot_height.times do |index|
             lines << (index.zero? ? " #{color(DIM, translate(state, :collecting))}" : '')
           end
           lines << ''
@@ -129,12 +133,62 @@ module DolarHoy
         labels = y_axis_labels(values)
         label_width = labels.values.map(&:length).max
         chart_width = [@width - label_width - 4, 4].max
-        Chart.braille(values, width: chart_width, height: chart_height).each_with_index do |row, index|
-          y_label = y_axis_label(labels, label_width, index, chart_height)
+        Chart.braille(values, width: chart_width, height: plot_height).each_with_index do |row, index|
+          y_label = y_axis_label(labels, label_width, index, plot_height)
           lines << " #{color(GRAY, "#{y_label} │")} #{color(CYAN, row)}"
         end
         lines << x_axis_line(times, label_width, chart_width)
         lines
+      end
+
+      def chart_window(state, values, times)
+        return [values, times, nil] if values.empty?
+
+        length = values.size
+        zoom = [state.respond_to?(:zoom_level) ? state.zoom_level.to_i : 0, 0].max
+        window = if zoom.zero?
+                   length
+                 else
+                   [[(length.to_f / (2**zoom)).ceil, 2].max, length].min
+                 end
+        center = if state.respond_to?(:selected_index) && state.selected_index
+                   state.selected_index.clamp(0, length - 1)
+                 else
+                   length - 1
+                 end
+        start = if window >= length
+                  0
+                else
+                  [[center - (window / 2), 0].max, length - window].min
+                end
+        finish = start + window
+        slice_times = times.size == length ? times[start...finish] : []
+        point = {
+          index: center + 1,
+          total: length,
+          value: values[center],
+          time: times.size == length ? times[center] : nil
+        }
+        [values[start...finish], slice_times, point]
+      end
+
+      def selection_summary(state, point, language)
+        return '' unless point
+
+        time = point[:time] ? format_selected_time(point[:time]) : '--:--:--'
+        summary = I18n.t(
+          language, :selected_point,
+          time: time, rate: Formatter.format_cop(point[:value]),
+          index: point[:index], total: point[:total]
+        )
+        zoom = [state.respond_to?(:zoom_level) ? state.zoom_level.to_i : 0, 0].max
+        summary += " · #{I18n.t(language, :zoom_level, factor: 2**zoom)}" if zoom.positive?
+        summary
+      end
+
+      def format_selected_time(time)
+        local = time.getlocal
+        local.strftime('%d/%m %H:%M:%S')
       end
 
       def history_times_for(state, source, expected_size)

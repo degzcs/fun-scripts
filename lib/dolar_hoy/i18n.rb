@@ -2,7 +2,7 @@ module DolarHoy
   module I18n
     STRINGS = {
       en: {
-        header_controls: 'every %{interval} · q quit · r refresh · s source · g day/month',
+        header_controls: 'every %{interval} · ←→ point · ↑↓ zoom · q quit · r refresh · s source · g day/month',
         waiting_data: 'waiting for data...',
         updated_at: 'updated %{time}',
         updating: 'updating...',
@@ -12,6 +12,8 @@ module DolarHoy
         chart_single: ' · 1 sample',
         chart_multi: ' · %{count} samples · min %{min} · max %{max}',
         chart_filter: '%{base} · filter: %{filter}',
+        selected_point: 'selected %{time} · %{rate} COP · %{index}/%{total}',
+        zoom_level: 'zoom ×%{factor}',
         db_no_storage: 'DB: storage disabled',
         db_growth: ' · growth by %{group} (g)',
         growth_day: 'day',
@@ -50,7 +52,7 @@ module DolarHoy
         err_info_async_conflict: '❌ --info cannot be combined with async start/stop'
       },
       es: {
-        header_controls: 'cada %{interval} · q salir · r refrescar · s fuente · g día/mes',
+        header_controls: 'cada %{interval} · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes',
         waiting_data: 'esperando datos...',
         updated_at: 'actualizado %{time}',
         updating: 'actualizando...',
@@ -60,6 +62,8 @@ module DolarHoy
         chart_single: ' · 1 muestra',
         chart_multi: ' · %{count} muestras · mín %{min} · máx %{max}',
         chart_filter: '%{base} · filtro: %{filter}',
+        selected_point: 'seleccionado %{time} · %{rate} COP · %{index}/%{total}',
+        zoom_level: 'zoom ×%{factor}',
         db_no_storage: 'DB: sin almacenamiento',
         db_growth: ' · crecimiento por %{group} (g)',
         growth_day: 'día',

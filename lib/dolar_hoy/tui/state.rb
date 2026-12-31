@@ -2,7 +2,7 @@ module DolarHoy
   module TUI
     State = Struct.new(
       :interval, :selected, :snapshots, :history, :history_times, :fetching, :quit, :status,
-      :filter, :db_stats, :growth_group, :language,
+      :filter, :db_stats, :growth_group, :language, :selected_index, :zoom_level,
       keyword_init: true
     ) do
       def self.initial(interval: 60.0, selected: :te, sources: %i[te trm], filter: nil, language: :en)
@@ -18,7 +18,9 @@ module DolarHoy
           filter: filter,
           db_stats: nil,
           growth_group: :day,
-          language: language
+          language: language,
+          selected_index: nil,
+          zoom_level: 0
         )
       end
     end

@@ -22,9 +22,17 @@ module DolarHoy
         when Messages::Key
           handle_key(state, message.key)
         when Messages::SelectSource
-          state.dup.tap { |next_state| next_state.selected = message.source }
+          state.dup.tap do |next_state|
+            next_state.selected = message.source
+            next_state.selected_index = nil
+            next_state.zoom_level = 0
+          end
         when Messages::SelectGrowthGroup
           state.dup.tap { |next_state| next_state.growth_group = message.group }
+        when Messages::MoveSelection
+          move_selection(state, message.delta)
+        when Messages::Zoom
+          zoom(state, message.delta)
         when Messages::DbStats
           state.dup.tap do |next_state|
             next_state.db_stats = message.stats
@@ -76,9 +84,31 @@ module DolarHoy
           update(state, Messages::SelectGrowthGroup.new(group: next_group))
         when 'r', 'R'
           state.dup.tap { |next_state| next_state.status = 'refresh requested' }
+        when :left, 'h', 'H'
+          update(state, Messages::MoveSelection.new(delta: -1))
+        when :right, 'l', 'L'
+          update(state, Messages::MoveSelection.new(delta: 1))
+        when :up, '+', '=', 'k', 'K'
+          update(state, Messages::Zoom.new(delta: 1))
+        when :down, '-', '_', 'j', 'J'
+          update(state, Messages::Zoom.new(delta: -1))
         else
           state
         end
+      end
+
+      def move_selection(state, delta)
+        values = state.history[state.selected] || []
+        return state if values.empty?
+
+        current = state.selected_index || (values.size - 1)
+        next_index = [[current + delta, 0].max, values.size - 1].min
+        state.dup.tap { |next_state| next_state.selected_index = next_index }
+      end
+
+      def zoom(state, delta)
+        level = [[(state.zoom_level || 0) + delta, 0].max, 14].min
+        state.dup.tap { |next_state| next_state.zoom_level = level }
       end
 
       def cycle_source(state)

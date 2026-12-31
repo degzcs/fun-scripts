@@ -37,7 +37,15 @@ module DolarHoy
         ready = IO.select([@input], nil, nil, timeout)
         return nil unless ready
 
-        @input.read_nonblock(1)
+        first = @input.read_nonblock(1)
+        return first unless first == "\e"
+
+        return first unless IO.select([@input], nil, nil, 0.02)
+
+        sequence = @input.read_nonblock(2)
+        {
+          'A' => :up, 'B' => :down, 'C' => :right, 'D' => :left
+        }[sequence[-1]] || first
       rescue IO::WaitReadable, EOFError
         nil
       end
