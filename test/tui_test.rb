@@ -456,6 +456,20 @@ class ViewTest < Minitest::Test
     assert_includes output, '2/4'
     assert_includes output, 'zoom ×2'
     assert_includes output, '2 samples'
+    assert_includes output, "\e[33m█"
+  end
+
+  def test_x_axis_shows_selected_point_time
+    state = state_with_data
+    state.history[:te] = [3480.0, 3485.0, 3489.55, 3475.0, 3481.0, 3483.0]
+    state.history_times[:te] = (0..5).map { |i| Time.local(2026, 12, 30, 10, i * 10) }
+    state.selected_index = 2
+    state.zoom_level = 0
+    output = rendered(state, width: 100, height: 30)
+
+    axis_line = output.lines.find { |line| line.include?('└10:00') }
+    refute_nil axis_line
+    assert_includes axis_line, '10:20'
   end
 
   def test_render_is_pure

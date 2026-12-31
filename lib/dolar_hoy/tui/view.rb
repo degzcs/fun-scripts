@@ -133,12 +133,26 @@ module DolarHoy
         labels = y_axis_labels(values)
         label_width = labels.values.map(&:length).max
         chart_width = [@width - label_width - 4, 4].max
+        selected_col = selected_column(state, point, values.size, chart_width)
         Chart.braille(values, width: chart_width, height: plot_height).each_with_index do |row, index|
+          if selected_col && selected_col < row.length
+            chars = row.chars
+            chars[selected_col] = color(YELLOW, '█')
+            row = chars.join
+          end
           y_label = y_axis_label(labels, label_width, index, plot_height)
           lines << " #{color(GRAY, "#{y_label} │")} #{color(CYAN, row)}"
         end
-        lines << x_axis_line(times, label_width, chart_width)
+        lines << x_axis_line(times, label_width, chart_width, selected_col, point&.[](:time))
         lines
+      end
+
+      def selected_column(state, point, count, chart_width)
+        return nil unless point && state.respond_to?(:selected_index) && state.selected_index
+        return nil if count < 2
+
+        position = point[:window_index]
+        (position * (chart_width - 1) / (count - 1).to_f).round
       end
 
       def chart_window(state, values, times)
@@ -165,6 +179,7 @@ module DolarHoy
         slice_times = times.size == length ? times[start...finish] : []
         point = {
           index: center + 1,
+          window_index: center - start,
           total: length,
           value: values[center],
           time: times.size == length ? times[center] : nil
@@ -219,22 +234,36 @@ module DolarHoy
         text.rjust(label_width)
       end
 
-      def x_axis_line(times, label_width, chart_width)
+      def x_axis_line(times, label_width, chart_width, selected_col = nil, selected_time = nil)
         prefix = "#{' ' * label_width} └"
-        body = axis_body(times, chart_width + 1)
+        body = axis_body(times, chart_width + 1, selected_col, selected_time)
         " #{color(GRAY, "#{prefix}#{body}")}"
       end
 
-      def axis_body(times, body_width)
+      def axis_body(times, body_width, selected_col = nil, selected_time = nil)
         return '─' * body_width if times.size < 2
 
         span = (times.last - times.first).abs
         left = format_axis_time(times.first, span)
         right = format_axis_time(times.last, span)
-        needed = left.length + right.length + 1
-        return '─' * body_width if needed > body_width
+        body = '─' * body_width
+        if left.length + right.length + 1 <= body_width
+          body[0, left.length] = left
+          body[body_width - right.length, right.length] = right
+        end
+        overlay_selected_time(body, span, selected_col, selected_time)
+        body
+      end
 
-        "#{left}#{'─' * (body_width - left.length - right.length)}#{right}"
+      def overlay_selected_time(body, span, selected_col, selected_time)
+        return unless selected_col && selected_time
+
+        label = format_axis_time(selected_time, span)
+        return if label.length > body.size - 1
+
+        start = 1 + selected_col - (label.length / 2)
+        start = [[start, 1].max, body.size - label.length].min
+        body[start, label.length] = label
       end
 
       def format_axis_time(time, span)
