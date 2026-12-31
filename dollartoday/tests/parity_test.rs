@@ -92,6 +92,12 @@ fn sample_state() -> State {
         },
         RateResult {
             source: "trm".to_string(),
+            rate: Some(3890.0),
+            fetched_at: now - Duration::minutes(1),
+            error: None,
+        },
+        RateResult {
+            source: "trm".to_string(),
             rate: Some(3900.0),
             fetched_at: now,
             error: None,

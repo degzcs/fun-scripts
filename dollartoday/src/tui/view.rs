@@ -54,9 +54,14 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
 
     lines.push(aggregate(&keys, state, width));
 
-    let chart_height = (height
-        .saturating_sub(lines.len() + if state.db_stats.is_some() { 4 } else { 0 } + 2))
-    .max(2);
+    let db_lines = state
+        .db_stats
+        .as_ref()
+        .map(|stats| db_section(stats, width, state.language))
+        .unwrap_or_default();
+    let chart_height = height
+        .saturating_sub(lines.len() + db_lines.len() + 5)
+        .max(2);
 
     let selected = state.selected.clone();
     let full_values: Vec<f64> = state.history.get(&selected).cloned().unwrap_or_default();
@@ -92,9 +97,7 @@ pub fn render(state: &State, width: usize, height: usize) -> String {
     chart_block.extend(chart_lines);
     lines.extend(chart_block);
 
-    if let Some(stats) = &state.db_stats {
-        lines.extend(db_section(stats, width, state.language));
-    }
+    lines.extend(db_lines);
     lines.push(String::new());
     lines.push(conversions(state));
     lines.push(footer(state, &keys));
@@ -324,19 +327,29 @@ fn chart_title(state: &State, source: &str, values: &[f64], width: usize) -> Str
         )
     };
     let history = t(state.language, "history_chart", &[("label", &label)]);
-    let title = if let Some(filter) = &state.filter {
-        t(
-            state.language,
-            "chart_filter",
-            &[("base", &history), ("filter", filter)],
-        )
-    } else {
-        format!("{history}{detail}")
+    let base = format!("{history}{detail}");
+    let with_filter = |base_text: &str| {
+        if let Some(filter) = &state.filter {
+            t(
+                state.language,
+                "chart_filter",
+                &[("base", base_text), ("filter", filter)],
+            )
+        } else {
+            base_text.to_string()
+        }
     };
-    format!(
-        "  {BOLD}{}{RESET}",
-        truncate(&title, width.saturating_sub(2))
-    )
+    let max_width = width.saturating_sub(2);
+    let mut title = with_filter(&base);
+    if title.chars().count() > max_width && state.filter.is_some() && values.len() >= 2 {
+        let count = values.len().to_string();
+        let compact = format!(
+            "{history}{}",
+            t(state.language, "chart_count", &[("count", &count)])
+        );
+        title = with_filter(&compact);
+    }
+    format!("  {BOLD}{}{RESET}", truncate(&title, max_width))
 }
 
 fn selection_line(state: &State, selection: &SelectionInfo, width: usize) -> Option<String> {
