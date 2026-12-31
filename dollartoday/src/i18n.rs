@@ -8,10 +8,10 @@ pub enum Language {
 pub fn template(language: Language, key: &str) -> &'static str {
     match (language, key) {
         (Language::En, "header_controls") => {
-            "every %{interval} · q quit · r refresh · s source · g day/month"
+            "every %{interval} · ←→ point · ↑↓ zoom · q quit · r refresh · s source · g day/month"
         }
         (Language::Es, "header_controls") => {
-            "cada %{interval} · q salir · r refrescar · s fuente · g día/mes"
+            "cada %{interval} · ←→ punto · ↑↓ zoom · q salir · r refrescar · s fuente · g día/mes"
         }
         (Language::En, "waiting_data") => "waiting for data...",
         (Language::Es, "waiting_data") => "esperando datos...",

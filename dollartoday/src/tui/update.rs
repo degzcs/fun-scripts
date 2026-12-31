@@ -129,6 +129,8 @@ fn handle_key(state: State, key: char) -> State {
             next.status = "refresh requested".to_string();
             next
         }
+        'h' | 'H' => update(state, Message::MoveSelection(-1)),
+        'l' | 'L' => update(state, Message::MoveSelection(1)),
         '+' | '=' | 'k' | 'K' => update(state, Message::Zoom(1)),
         '-' | '_' | 'j' | 'J' => update(state, Message::Zoom(-1)),
         _ => state,
