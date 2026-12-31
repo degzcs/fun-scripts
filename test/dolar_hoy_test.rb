@@ -3,15 +3,17 @@ require 'stringio'
 require_relative '../dolar-hoy'
 
 class FakeHttp
-  attr_reader :requests
+  attr_reader :requests, :user_agents
 
   def initialize(responses)
     @responses = responses
     @requests = []
+    @user_agents = []
   end
 
-  def get(url, accept: nil)
+  def get(url, accept: nil, user_agent: nil)
     @requests << [url, accept]
+    @user_agents << user_agent
     response = @responses.fetch(url)
     raise response if response.is_a?(Exception)
 
@@ -22,6 +24,7 @@ end
 class DolarHoyTestCase < Minitest::Test
   TE_URL = DolarHoy::TradingEconomicsScraper::URL
   TRM_URL = DolarHoy::TrmScraper::URL
+  GOOGLE_URL = DolarHoy::GoogleFinanceScraper::URL
 
   TE_HTML = <<~HTML
     <html>
@@ -52,8 +55,16 @@ class DolarHoyTestCase < Minitest::Test
 
   TRM_JSON = '[{"valor":"3419.64","unidad":"COP","vigenciadesde":"2026-12-30T00:00:00.000"}]'
 
-  def build_http(te_body: TE_HTML, trm_body: TRM_JSON)
-    FakeHttp.new(TE_URL => te_body, TRM_URL => trm_body)
+  GOOGLE_HTML = <<~HTML
+    <html><body>
+      <div class="N6SYTe"><span jsname="Pdsbrc"><span>3,479.2532</span></span></div>
+    </body></html>
+  HTML
+
+  GOOGLE_NO_RATE_HTML = '<html><body><div id="verification">Verifying...</div></body></html>'
+
+  def build_http(te_body: TE_HTML, trm_body: TRM_JSON, google_body: GOOGLE_HTML)
+    FakeHttp.new(TE_URL => te_body, TRM_URL => trm_body, GOOGLE_URL => google_body)
   end
 
   def run_cli(args, http: build_http)
@@ -134,6 +145,38 @@ class TrmScraperTest < DolarHoyTestCase
   end
 end
 
+class GoogleFinanceScraperTest < DolarHoyTestCase
+  def test_parses_google_finance_price
+    scraper = DolarHoy::GoogleFinanceScraper.new(http: build_http)
+
+    assert_in_delta 3479.2532, scraper.fetch, 0.0001
+  end
+
+  def test_requests_googlebot_user_agent
+    http = build_http
+    DolarHoy::GoogleFinanceScraper.new(http: http).fetch
+
+    assert_equal [DolarHoy::GoogleFinanceScraper::USER_AGENT], http.user_agents
+  end
+
+  def test_falls_back_to_data_last_price
+    body = '<html><body><div data-last-price="3481.4"></div></body></html>'
+    scraper = DolarHoy::GoogleFinanceScraper.new(http: build_http(google_body: body))
+
+    assert_in_delta 3481.4, scraper.fetch, 0.001
+  end
+
+  def test_raises_parse_error_when_price_missing
+    scraper = DolarHoy::GoogleFinanceScraper.new(http: build_http(google_body: GOOGLE_NO_RATE_HTML))
+
+    assert_raises(DolarHoy::ParseError) { scraper.fetch }
+  end
+
+  def test_label
+    assert_equal 'Google', DolarHoy::GoogleFinanceScraper.label
+  end
+end
+
 class StaticRateTest < DolarHoyTestCase
   def test_fetch_returns_configured_rate
     assert_equal 3500.0, DolarHoy::StaticRate.new(3500.0).fetch
@@ -141,12 +184,13 @@ class StaticRateTest < DolarHoyTestCase
 end
 
 class SourceRegistryTest < DolarHoyTestCase
-  def test_default_registers_te_and_trm
+  def test_default_registers_te_trm_and_google
     registry = DolarHoy::SourceRegistry.default(http: build_http)
 
-    assert_equal %i[te trm], registry.keys
+    assert_equal %i[te trm google], registry.keys
     assert_equal 'TradingEconomics', registry.label_for(:te)
     assert_equal 'TRM', registry.label_for(:trm)
+    assert_equal 'Google', registry.label_for(:google)
   end
 
   def test_fetch_rate_delegates_to_scraper
@@ -317,6 +361,20 @@ class CliTest < DolarHoyTestCase
 
   def test_source_trm
     assert_equal ['1 USD ≈ 3.419,64 COP'], run_cli(['--usd', '1', '--source', 'trm'])
+  end
+
+  def test_source_google
+    assert_equal ['1 USD ≈ 3.479,25 COP'], run_cli(['--usd', '1', '--source', 'google'])
+  end
+
+  def test_compare_google
+    expected = [
+      'TRM (official): 1 USD ≈ 3.419,64 COP',
+      'Google: 1 USD ≈ 3.479,25 COP',
+      'Difference: 59,61 COP (+1,74%)'
+    ]
+
+    assert_equal expected, run_cli(['--compare', 'google'])
   end
 
   def test_cop_with_source_trm

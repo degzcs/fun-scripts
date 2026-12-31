@@ -172,7 +172,7 @@ class RepositoryCliTest < Minitest::Test
       @responses = responses
     end
 
-    def get(url, accept: nil)
+    def get(url, accept: nil, user_agent: nil)
       @responses.fetch(url)
     end
   end

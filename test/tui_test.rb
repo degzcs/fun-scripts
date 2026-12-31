@@ -146,6 +146,8 @@ class UpdateTest < Minitest::Test
   def test_number_keys_select_source
     assert_equal :trm, DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: '2')).selected
     assert_equal :te, DolarHoy::TUI::Update.update(initial, DolarHoy::TUI::Messages::Key.new(key: '1')).selected
+    three = DolarHoy::TUI::State.initial(sources: %i[te trm google])
+    assert_equal :google, DolarHoy::TUI::Update.update(three, DolarHoy::TUI::Messages::Key.new(key: '3')).selected
   end
 
   def test_key_r_requests_refresh
@@ -315,6 +317,49 @@ class ViewTest < Minitest::Test
     output = rendered
 
     assert_includes output, 'Δ +9,55 COP (+0,27%)'
+    assert_includes output, '1 USD = 3.489,55 COP (TE)'
+    assert_includes output, 'TRM vs TE difference'
+  end
+
+  def test_renders_google_source_card
+    state = state_with_data
+    state.history[:google] = [3470.0, 3479.25]
+    state.history_times[:google] = [
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+    state.snapshots[:google] = DolarHoy::RateResult.new(
+      source: :google, rate: 3479.25, fetched_at: Time.at(0), error: nil
+    )
+    output = rendered(state)
+
+    assert_includes output, 'Google'
+    assert_includes output, '3.479,25'
+  end
+
+  def test_footer_stats_follow_selected_google_source
+    state = state_with_data
+    state.history[:google] = [3470.0, 3479.25]
+    state.history_times[:google] = [
+      Time.local(2026, 12, 30, 10, 0),
+      Time.local(2026, 12, 30, 11, 0)
+    ]
+    state.snapshots[:google] = DolarHoy::RateResult.new(
+      source: :google, rate: 3479.25, fetched_at: Time.at(0), error: nil
+    )
+    state.selected = :google
+    output = rendered(state)
+
+    assert_includes output, '1 USD = 3.479,25 COP (Google)'
+    assert_includes output, 'TRM vs Google difference'
+    refute_includes output, 'TRM vs TE difference'
+  end
+
+  def test_footer_stats_fall_back_to_te_when_selected_source_is_trm
+    state = state_with_data
+    state.selected = :trm
+    output = rendered(state)
+
     assert_includes output, '1 USD = 3.489,55 COP (TE)'
     assert_includes output, 'TRM vs TE difference'
   end

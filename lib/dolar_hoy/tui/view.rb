@@ -55,9 +55,15 @@ module DolarHoy
 
         if @width >= 76 && keys.size > 1
           card_width = (@width - 3) / 2
-          left = card(state, keys[0], card_width)
-          right = card(state, keys[1], @width - card_width - 3)
-          (0...left.size).map { |i| "#{left[i]}   #{right[i]}" }
+          keys.each_slice(2).flat_map do |pair|
+            if pair[1]
+              left = card(state, pair[0], card_width)
+              right = card(state, pair[1], @width - card_width - 3)
+              (0...left.size).map { |i| "#{left[i]}   #{right[i]}" }
+            else
+              card(state, pair[0], @width)
+            end
+          end
         else
           keys.flat_map { |key| card(state, key, @width) }
         end
@@ -293,12 +299,13 @@ module DolarHoy
       end
 
       def footer(state)
-        te = state.snapshots[:te]
+        counterpart = state.selected == :trm ? :te : state.selected
+        counterpart_snapshot = state.snapshots[counterpart]
         trm = state.snapshots[:trm]
         language = language(state)
         lines = [
-          conversions_line(te, trm, language),
-          difference_line(te, trm, language),
+          conversions_line(counterpart_snapshot, trm, counterpart, language),
+          difference_line(counterpart_snapshot, trm, counterpart, language),
           *db_lines(state),
           status_line(state)
         ]
@@ -328,22 +335,36 @@ module DolarHoy
         "#{Formatter.format_cop(count)} #{I18n.t(language, key)}"
       end
 
-      def conversions_line(te, trm, language)
+      def conversions_line(source_snapshot, trm, source, language)
         parts = []
-        parts << "1 USD = #{Formatter.format_cop(te.rate)} COP (TE)" if te&.ok?
+        if source_snapshot&.ok?
+          parts << "1 USD = #{Formatter.format_cop(source_snapshot.rate)} COP (#{source_short_label(source)})"
+        end
         parts << "1 USD = #{Formatter.format_cop(trm.rate)} COP (TRM)" if trm&.ok?
         parts.empty? ? color(DIM, I18n.t(language, :waiting_quotes)) : color(BOLD, parts.join('  ·  '))
       end
 
-      def difference_line(te, trm, language)
-        return color(DIM, I18n.t(language, :difference_none)) unless te&.ok? && trm&.ok?
+      def difference_line(source_snapshot, trm, source, language)
+        label = source_short_label(source)
+        unless source_snapshot&.ok? && trm&.ok?
+          return color(DIM, I18n.t(language, :difference_none, source: label))
+        end
 
-        diff = trm.rate - te.rate
-        pct = diff / te.rate * 100
+        diff = trm.rate - source_snapshot.rate
+        pct = diff / source_snapshot.rate * 100
         diff_color = diff.negative? ? RED : GREEN
         sign = diff.negative? ? '' : '+'
         amount = "#{sign}#{Formatter.format_cop(diff)} COP (#{Formatter.signed_number(pct)}%)"
-        color(diff_color, I18n.t(language, :difference, amount: amount))
+        color(diff_color, I18n.t(language, :difference, source: label, amount: amount))
+      end
+
+      def source_short_label(source)
+        case source
+        when :te then 'TE'
+        when :trm then 'TRM'
+        when :google then 'Google'
+        else source.to_s
+        end
       end
 
       def status_line(state)
@@ -378,6 +399,7 @@ module DolarHoy
           case source
           when :te then 'TradingEconomics'
           when :trm then 'TRM'
+          when :google then 'Google'
           else source.to_s
           end
         end

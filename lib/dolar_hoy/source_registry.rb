@@ -30,6 +30,7 @@ module DolarHoy
       new(http: http)
         .register(:te, TradingEconomicsScraper)
         .register(:trm, TrmScraper)
+        .register(:google, GoogleFinanceScraper)
     end
 
     private

@@ -75,10 +75,9 @@ module DolarHoy
           update(state, Messages::Quit.new)
         when 's', 'S'
           cycle_source(state)
-        when '1'
-          update(state, Messages::SelectSource.new(source: state.history.keys[0]))
-        when '2'
-          update(state, Messages::SelectSource.new(source: state.history.keys[1]))
+        when '1', '2', '3'
+          source = state.history.keys[key.to_i - 1]
+          source ? update(state, Messages::SelectSource.new(source: source)) : state
         when 'g', 'G'
           next_group = state.growth_group == :month ? :day : :month
           update(state, Messages::SelectGrowthGroup.new(group: next_group))

@@ -95,7 +95,7 @@ module DolarHoy
         end
         opts.on('--info', 'Show async worker health and resource warnings', &info)
         opts.on('--spanish', 'Use Spanish UI (default: English)') { options[:language] = :es }
-        opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default) or trm') do |value|
+        opts.on('--source SOURCE', registry.keys.map(&:to_s), 'Rate source: te (default), trm, or google') do |value|
           options[:source] = value.to_sym
           cli_flags = true
         end

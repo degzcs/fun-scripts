@@ -9,7 +9,7 @@
 #   dolarhoy --compare te --usd 1                # compare + conversions
 #   dolarhoy --compare te --rate 3500            # compare vs a manual reference rate
 #   dolarhoy --compare trm --usd 8100 --rate 3500 # compare manual rate vs official TRM
-# Sources: te (TradingEconomics, default), trm (official Superfinanciera TRM)
+# Sources: te (TradingEconomics, default), trm (official Superfinanciera TRM), google (Google Finance)
 # Storage (requires sqlite3 gem; enabled by default at ~/.local/share/dolarhoy/rates.sqlite3):
 #   dolarhoy --no-store                          # disable SQLite storage/loading
 #   dolarhoy --db rates.sqlite3 --once           # use a custom SQLite DB
@@ -17,7 +17,7 @@
 #   dolarhoy --hours 6                           # TUI: load history from last 6 hours
 #   dolarhoy --spanish                           # use Spanish UI (default: English)
 #   dolarhoy --days 7                            # TUI: load history from last 7 days
-# TUI keys: q quit, r refresh, s switch chart source, 1/2 select source, g growth day/month
+# TUI keys: q quit, r refresh, s switch chart source, 1/2/3 select source, g growth day/month
 # Background collector (stores rates every 60s by default; override with --interval):
 #   dolarhoy --async-start                       # start background collector
 #   dolarhoy --async-stop                        # stop background collector
