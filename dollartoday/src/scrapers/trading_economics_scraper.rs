@@ -25,13 +25,18 @@ impl RateScraper for TradingEconomicsScraper {
     fn fetch(&self) -> Result<f64, DollarTodayError> {
         let body = self.http.get(URL, "text/html,application/xhtml+xml")?;
         let document = Html::parse_document(&body);
-        if let Ok(selector) =
-            Selector::parse(".table-responsive table tr:nth-child(2) td:nth-child(2)")
-        {
+        for query in [
+            "tr[data-symbol=\"USDCOP:CUR\"] td#p",
+            "tr[data-symbol=\"USDCOP:CUR\"] td:nth-child(2)",
+            ".table-responsive table tr:nth-child(2) td:nth-child(2)",
+        ] {
+            let Ok(selector) = Selector::parse(query) else {
+                continue;
+            };
             if let Some(element) = document.select(&selector).next() {
                 let text: String = element.text().collect();
-                if parse_number(Some(&text)).is_ok() {
-                    return parse_number(Some(&text));
+                if let Ok(rate) = parse_number(Some(&text)) {
+                    return Ok(rate);
                 }
             }
         }

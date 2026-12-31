@@ -139,6 +139,16 @@ fn scrapers_parse_html_and_json() {
     }));
     assert_eq!(scraper.fetch().unwrap(), 4012.34);
 
+    let real_html = r#"<html><body><div class="table-responsive"><table>
+        <thead><tr><th>Crosses</th><th>Price</th></tr></thead>
+        <tr data-symbol="USDCOP:CUR"><td>USDCOP</td><td id="p">3,481.4000</td></tr>
+        <tr data-symbol="EURCOP:CUR"><td>EURCOP</td><td id="p">3,683.3464</td></tr>
+    </table></div></body></html>"#;
+    let scraper = TradingEconomicsScraper::new(Arc::new(FakeHttp {
+        body: real_html.to_string(),
+    }));
+    assert_eq!(scraper.fetch().unwrap(), 3481.4);
+
     let meta = r#"<html><head><meta name="description" content="USDCOP exchange rate rose to 4,030.50 on Thursday"></head></html>"#;
     let scraper = TradingEconomicsScraper::new(Arc::new(FakeHttp {
         body: meta.to_string(),
